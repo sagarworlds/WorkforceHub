@@ -1,11 +1,11 @@
-# EMS - Project Guide
+# WorkforceHub - Project Guide
 
-Employee Management System (EMS) is a full-stack application designed to manage employees, departments, designations, attendance, and leave requests.
+WorkforceHub is a full-stack application designed to manage employees, departments, designations, attendance, and leave requests.
 
 ## 🛠 Tech Stack
 - **Backend**: .NET 10, Entity Framework Core, SQLite, JWT Authentication.
 - **Frontend**: Angular (Standalone Components), Tailwind CSS (Planned).
-- **Architecture**: Clean Architecture (Domain $\rightarrow$ Application $\rightarrow$ Infrastructure $\rightarrow$ API).
+- **Architecture**: Clean Architecture (Domain → Application → Infrastructure → API).
 
 ## 🚀 Quick Start
 
