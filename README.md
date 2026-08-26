@@ -1,6 +1,6 @@
-# Employee Management System (EMS)
+# WorkforceHub
 
-A modern, full-stack Employee Management System built using a **Clean Architecture** backend in ASP.NET Core and a responsive **Standalone Component** frontend in Angular.
+A modern, full-stack workforce management platform built using a **Clean Architecture** backend in ASP.NET Core and a responsive **Standalone Component** frontend in Angular.
 
 ---
 
@@ -24,7 +24,7 @@ A modern, full-stack Employee Management System built using a **Clean Architectu
 * **Role-Based Views**: Dynamic sidebar navigation adapting to roles:
    * **Admin Panel**: Employee CRUD, Department & Designation Management, Attendance auditing, and Leave Request approval.
    * **Self Service (Employee Panel)**: Personal profile details, daily Clock-In/Clock-Out logging, and vacation/medical leave applications.
-* **Email-Based Account Linking**: Fully automated linking behind the scenes. When a new Employee record is created or a user registers, the system matches their email address and links the login account.
+* **Email-Based Account Linking**: Fully automated linking behind the scenes. When a new Employee record is created or a user registers, the system matches their email address and links the login [...]
 
 ### 👥 Employee Profile & Directory
 * **Interactive Directory**: Detailed directory list with searchable details, status indicators, and department/designation badges.
@@ -104,21 +104,6 @@ dotnet run
 * The API runs locally on: `https://localhost:7013` (HTTP: `http://localhost:5232`)
 * Swagger UI is available for endpoint testing at: `https://localhost:7013/swagger/index.html`
 
-### 🌐 3. Run the Frontend Angular App
-Ensure you have Node.js installed, then execute:
-```bash
-# Navigate to the Angular project
-cd src/frontend/ems-ui
-
-# Install dependencies
-npm install
-
-# Run the local development server
-npm start
-```
-* The UI runs locally on: `http://localhost:4200`
-* Setup includes CORS policies allowing communication between port `4200` and port `7013`.
-
 ---
 
 ## 🔑 Seeded Test Accounts
@@ -131,7 +116,7 @@ The system comes pre-populated with these user login accounts for testing:
 | `user1` | `User123!` | **Employee** | Seeded employee profile representing **John Doe**. |
 | `user2` | `User123!` | **Employee** | Seeded employee profile representing **Jane Smith**. |
 
-> **Note on Initial Setup**: When logging in as `admin` for the first time, make sure to add an employee record with the email `admin@ems.com` under **Employees -> Add Employee**. This automatically links the login account to the new employee record.
+> **Note on Initial Setup**: When logging in as `admin` for the first time, make sure to add an employee record with the email `admin@ems.com` under **Employees -> Add Employee**. This automatica[...] 
 
 ---
 
