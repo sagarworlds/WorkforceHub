@@ -1,6 +1,6 @@
 # Project Roadmap & Status
 
-This document tracks the implementation progress of the Employee Management System (EMS).
+This document tracks the implementation progress of WorkforceHub.
 
 ## 🟢 Completed
 - [x] **Backend: Core Infrastructure**
