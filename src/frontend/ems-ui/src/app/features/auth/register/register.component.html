@@ -1,0 +1,46 @@
+<div class="login-container">
+  <div class="login-card">
+    <h2>Create Account</h2>
+    <form [formGroup]="registerForm" (ngSubmit)="onRegister()">
+      <div class="form-group">
+        <label for="fullName">Full Name</label>
+        <input id="fullName" type="text" formControlName="fullName" placeholder="John Doe" [class.input-error]="isFieldInvalid('fullName')">
+        <div *ngIf="isFieldInvalid('fullName')" class="error-msg">Full name is required.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="username">Username</label>
+        <input id="username" type="text" formControlName="username" placeholder="johndoe" [class.input-error]="isFieldInvalid('username')" autocomplete="username">
+        <div *ngIf="isFieldInvalid('username')" class="error-msg">Use at least 3 valid characters (letters, numbers, ., _, -).</div>
+      </div>
+
+      <div class="form-group">
+        <label for="email">Work Email</label>
+        <input id="email" type="email" formControlName="email" placeholder="john.doe@company.com" [class.input-error]="isFieldInvalid('email')" autocomplete="email">
+        <div *ngIf="isFieldInvalid('email')" class="error-msg">Enter a valid email address.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input id="password" type="password" formControlName="password" [class.input-error]="isFieldInvalid('password')" autocomplete="new-password">
+        <div *ngIf="isFieldInvalid('password')" class="error-msg">Password must be at least 6 characters.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="confirmPassword">Confirm Password</label>
+        <input id="confirmPassword" type="password" formControlName="confirmPassword" [class.input-error]="isFieldInvalid('confirmPassword') || (registerForm.errors?.['passwordMismatch'] && registerForm.get('confirmPassword')?.touched)" autocomplete="new-password">
+        <div *ngIf="registerForm.errors?.['passwordMismatch'] && registerForm.get('confirmPassword')?.touched" class="error-msg">Passwords do not match.</div>
+      </div>
+
+      <p *ngIf="errorMessage" class="error">{{ errorMessage }}</p>
+      <p *ngIf="successMessage" class="success">{{ successMessage }}</p>
+
+      <button type="submit" [disabled]="isLoading">
+        {{ isLoading ? 'Creating Account...' : 'Register' }}
+      </button>
+    </form>
+    <p class="auth-switch">
+      Already have an account? <a routerLink="/login">Back to Login</a>
+    </p>
+  </div>
+</div>

@@ -13,21 +13,12 @@ import { AuthService } from '../../core/services/auth.service';
 export class SidebarComponent {
   private authService = inject(AuthService);
   private router = inject(Router);
-  userRole: string = 'Employee';
-
-  constructor() {
-    const role = this.authService.getRole() || 'Employee';
-    this.userRole = role;
-  }
 
   isAdmin(): boolean {
-    return this.userRole === 'Admin';
+    return this.authService.isAdmin();
   }
 
-  isEmployee(): boolean {
-    return this.userRole === 'Employee';
-  }
-  logout() {
+  logout(): void {
     this.authService.logout();
     this.router.navigate(['/login']);
   }

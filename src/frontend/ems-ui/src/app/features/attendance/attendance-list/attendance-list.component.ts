@@ -1,14 +1,17 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { catchError, forkJoin, of } from 'rxjs';
 import { AttendanceService, Attendance, CreateAttendance, UpdateAttendance } from '../attendance.service';
 import { EmployeeService, Employee } from '../../employees/employee.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { ToastService } from '../../../core/services/toast.service';
+import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
 
 @Component({
   selector: 'app-attendance-list',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PaginationComponent],
   templateUrl: './attendance-list.component.html',
   styleUrls: ['./attendance-list.component.scss']
 })
@@ -16,19 +19,23 @@ export class AttendanceListComponent implements OnInit {
   private attendanceService = inject(AttendanceService);
   private employeeService = inject(EmployeeService);
   private authService = inject(AuthService);
+  private toastService = inject(ToastService);
 
-  // States
   records: Attendance[] = [];
   employees: Employee[] = [];
+  selfEmployeeId: string | null = null;
   selectedEmployeeId = '';
   currentEmployee: Employee | null = null;
+  statusFilter = '';
+  currentPage = 1;
+  readonly pageSize = 10;
+
   isLoading = false;
   isActionLoading = false;
   errorMessage = '';
   isAdmin = false;
   remarksText = '';
 
-  // Today's attendance state for employees
   todayRecord: Attendance | null = null;
   hasCheckedInToday = false;
   hasCheckedOutToday = false;
@@ -42,13 +49,31 @@ export class AttendanceListComponent implements OnInit {
     }
   }
 
+  get filteredRecords(): Attendance[] {
+    if (!this.statusFilter) return this.records;
+    return this.records.filter(r => r.status === this.statusFilter);
+  }
+
+  get pagedRecords(): Attendance[] {
+    const start = (this.currentPage - 1) * this.pageSize;
+    return this.filteredRecords.slice(start, start + this.pageSize);
+  }
+
   loadAllEmployees(): void {
     this.isLoading = true;
-    this.employeeService.getEmployees().subscribe({
-      next: (data) => {
-        this.employees = data;
-        if (data.length > 0) {
-          this.selectedEmployeeId = data[0].id;
+    forkJoin({
+      emps: this.employeeService.getEmployees(),
+      self: this.employeeService.getMe().pipe(catchError(() => of(null)))
+    }).subscribe({
+      next: ({ emps, self }) => {
+        this.employees = emps;
+        this.selfEmployeeId = self?.id ?? null;
+
+        if (self) {
+          this.selectedEmployeeId = self.id;
+          this.onEmployeeChange();
+        } else if (emps.length > 0) {
+          this.selectedEmployeeId = emps[0].id;
           this.onEmployeeChange();
         } else {
           this.isLoading = false;
@@ -56,7 +81,7 @@ export class AttendanceListComponent implements OnInit {
       },
       error: (err) => {
         console.error('Failed to load employees', err);
-        this.errorMessage = 'Failed to load employee list.';
+        this.errorMessage = err?.error?.detail || 'Failed to load employee list.';
         this.isLoading = false;
       }
     });
@@ -66,13 +91,14 @@ export class AttendanceListComponent implements OnInit {
     this.isLoading = true;
     this.employeeService.getMe().subscribe({
       next: (emp) => {
+        this.selfEmployeeId = emp.id;
         this.currentEmployee = emp;
         this.selectedEmployeeId = emp.id;
         this.loadAttendanceRecords(emp.id);
       },
       error: (err) => {
         console.error('Failed to get self profile', err);
-        this.errorMessage = 'Failed to fetch your profile information.';
+        this.errorMessage = err?.error?.detail || 'Failed to fetch your profile information.';
         this.isLoading = false;
       }
     });
@@ -80,8 +106,13 @@ export class AttendanceListComponent implements OnInit {
 
   onEmployeeChange(): void {
     if (!this.selectedEmployeeId) return;
+    this.currentPage = 1;
     this.currentEmployee = this.employees.find(e => e.id === this.selectedEmployeeId) || null;
     this.loadAttendanceRecords(this.selectedEmployeeId);
+  }
+
+  onFilterChange(): void {
+    this.currentPage = 1;
   }
 
   loadAttendanceRecords(employeeId: string): void {
@@ -89,14 +120,13 @@ export class AttendanceListComponent implements OnInit {
     this.errorMessage = '';
     this.attendanceService.getByEmployee(employeeId).subscribe({
       next: (data) => {
-        // Sort descending by date
         this.records = data.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
         this.checkTodayStatus();
         this.isLoading = false;
       },
       error: (err) => {
         console.error('Failed to load attendance logs', err);
-        this.errorMessage = 'Failed to load attendance records.';
+        this.errorMessage = err?.error?.detail || 'Failed to load attendance records.';
         this.isLoading = false;
       }
     });
@@ -114,7 +144,6 @@ export class AttendanceListComponent implements OnInit {
     this.isActionLoading = true;
     this.errorMessage = '';
 
-    // Determine status: Late if check-in is after 9:15 AM
     const now = new Date();
     const limitTime = new Date();
     limitTime.setHours(9, 15, 0, 0);
@@ -131,12 +160,13 @@ export class AttendanceListComponent implements OnInit {
     this.attendanceService.recordAttendance(payload).subscribe({
       next: () => {
         this.remarksText = '';
-        this.loadAttendanceRecords(this.selectedEmployeeId);
         this.isActionLoading = false;
+        this.toastService.showSuccess('Clock-in recorded.');
+        this.loadAttendanceRecords(this.selectedEmployeeId);
       },
       error: (err) => {
         console.error('Failed to check in', err);
-        this.errorMessage = 'Failed to record check-in.';
+        this.errorMessage = err?.error?.detail || 'Failed to record check-in.';
         this.isActionLoading = false;
       }
     });
@@ -150,19 +180,20 @@ export class AttendanceListComponent implements OnInit {
     const now = new Date();
     const payload: UpdateAttendance = {
       checkOutTime: now.toISOString(),
-      status: this.todayRecord.status, // preserve check-in status (Late/Present)
+      status: this.todayRecord.status,
       remarks: this.remarksText || this.todayRecord.remarks
     };
 
     this.attendanceService.updateAttendance(this.todayRecord.id, payload).subscribe({
       next: () => {
         this.remarksText = '';
-        this.loadAttendanceRecords(this.selectedEmployeeId);
         this.isActionLoading = false;
+        this.toastService.showSuccess('Clock-out recorded.');
+        this.loadAttendanceRecords(this.selectedEmployeeId);
       },
       error: (err) => {
         console.error('Failed to check out', err);
-        this.errorMessage = 'Failed to record check-out.';
+        this.errorMessage = err?.error?.detail || 'Failed to record check-out.';
         this.isActionLoading = false;
       }
     });

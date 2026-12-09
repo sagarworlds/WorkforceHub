@@ -2,9 +2,11 @@ import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { catchError, forkJoin, of } from 'rxjs';
 import { LeaveService, CreateLeaveRequest } from '../leave.service';
 import { EmployeeService, Employee } from '../../employees/employee.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { ToastService } from '../../../core/services/toast.service';
 
 @Component({
   selector: 'app-leave-form',
@@ -18,6 +20,7 @@ export class LeaveFormComponent implements OnInit {
   private leaveService = inject(LeaveService);
   private employeeService = inject(EmployeeService);
   private authService = inject(AuthService);
+  private toastService = inject(ToastService);
   private router = inject(Router);
 
   leaveForm!: FormGroup;
@@ -51,14 +54,21 @@ export class LeaveFormComponent implements OnInit {
 
   private loadAllEmployees(): void {
     this.isLoading = true;
-    this.employeeService.getEmployees().subscribe({
-      next: (data) => {
-        this.employees = data;
+    forkJoin({
+      emps: this.employeeService.getEmployees(),
+      self: this.employeeService.getMe().pipe(catchError(() => of(null)))
+    }).subscribe({
+      next: ({ emps, self }) => {
+        this.employees = emps;
+        this.currentEmployee = self;
+        if (self) {
+          this.leaveForm.patchValue({ employeeId: self.id });
+        }
         this.isLoading = false;
       },
       error: (err) => {
         console.error('Failed to load employee options', err);
-        this.errorMessage = 'Failed to load employee profiles.';
+        this.errorMessage = err?.error?.detail || 'Failed to load employee profiles.';
         this.isLoading = false;
       }
     });
@@ -74,7 +84,7 @@ export class LeaveFormComponent implements OnInit {
       },
       error: (err) => {
         console.error('Failed to load profile', err);
-        this.errorMessage = 'Failed to load your employee profile details.';
+        this.errorMessage = err?.error?.detail || 'Failed to load your employee profile details.';
         this.isLoading = false;
       }
     });
@@ -90,10 +100,9 @@ export class LeaveFormComponent implements OnInit {
     this.errorMessage = '';
     const formValue = this.leaveForm.value;
 
-    // Calculate total duration in days
     const start = new Date(formValue.startDate);
     const end = new Date(formValue.endDate);
-    
+
     if (end.getTime() < start.getTime()) {
       this.errorMessage = 'End date cannot be earlier than start date.';
       this.isSubmitting = false;
@@ -115,11 +124,12 @@ export class LeaveFormComponent implements OnInit {
     this.leaveService.applyLeave(payload).subscribe({
       next: () => {
         this.isSubmitting = false;
+        this.toastService.showSuccess('Leave request submitted.');
         this.router.navigate(['/leave']);
       },
       error: (err) => {
         console.error('Failed to submit leave request', err);
-        this.errorMessage = 'Failed to submit leave request. Please check values.';
+        this.errorMessage = err?.error?.detail || 'Failed to submit leave request. Please check values.';
         this.isSubmitting = false;
       }
     });

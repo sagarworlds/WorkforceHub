@@ -11,6 +11,16 @@
   </div>
 
   <div class="card" style="padding: 0; overflow: hidden;">
+    <div class="filter-bar" *ngIf="!isLoading && !errorMessage && designations.length > 0">
+      <input
+        type="search"
+        [(ngModel)]="searchTerm"
+        (ngModelChange)="onFilterChange()"
+        placeholder="Search designations..."
+        aria-label="Search designations"
+      >
+    </div>
+
     <!-- Loading State -->
     <div *ngIf="isLoading" class="state-container">
       <div class="spinner"></div>
@@ -24,14 +34,14 @@
     </div>
 
     <!-- Empty State -->
-    <div *ngIf="!isLoading && !errorMessage && designations.length === 0" class="state-container">
+    <div *ngIf="!isLoading && !errorMessage && filteredDesignations.length === 0" class="state-container">
       <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted); margin-bottom: 1rem;"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><polyline points="17 11 19 13 23 9"></polyline></svg>
-      <p>No designations have been configured yet.</p>
-      <button *ngIf="isAdmin" class="btn btn-primary" style="margin-top: 1rem;" routerLink="/designations/new">Add First Designation</button>
+      <p>{{ designations.length === 0 ? 'No designations have been configured yet.' : 'No designations match your search.' }}</p>
+      <button *ngIf="isAdmin && designations.length === 0" class="btn btn-primary" style="margin-top: 1rem;" routerLink="/designations/new">Add First Designation</button>
     </div>
 
     <!-- Table -->
-    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && designations.length > 0">
+    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && pagedDesignations.length > 0">
       <table>
         <thead>
           <tr>
@@ -42,7 +52,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let desig of designations">
+          <tr *ngFor="let desig of pagedDesignations">
             <td>
               <div style="font-weight: 600; color: var(--text-main);">
                 {{ desig.name }}
@@ -61,7 +71,7 @@
                 <button class="btn-icon btn-edit" (click)="editDesignation(desig.id)" title="Edit Designation">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                 </button>
-                <button class="btn-icon btn-delete" (click)="deleteDesignation(desig.id)" title="Delete Designation">
+                <button class="btn-icon btn-delete" (click)="requestDelete(desig)" title="Delete Designation">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
                 </button>
               </div>
@@ -70,5 +80,23 @@
         </tbody>
       </table>
     </div>
+
+    <app-pagination
+      *ngIf="!isLoading && !errorMessage"
+      [totalItems]="filteredDesignations.length"
+      [currentPage]="currentPage"
+      [pageSize]="pageSize"
+      (pageChange)="currentPage = $event"
+    ></app-pagination>
   </div>
 </div>
+
+<app-confirm-dialog
+  [isOpen]="!!pendingDeleteDesig"
+  title="Delete Designation"
+  [message]="deleteConfirmMessage"
+  confirmText="Delete Designation"
+  [isProcessing]="isDeleting"
+  (confirmed)="confirmDelete()"
+  (cancelled)="cancelDelete()"
+></app-confirm-dialog>

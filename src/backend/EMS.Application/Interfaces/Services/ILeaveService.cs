@@ -7,9 +7,12 @@ namespace EMS.Application.Interfaces.Services
 {
     public interface ILeaveService
     {
+        Task<IEnumerable<LeaveRequestDto>> GetAllAsync();
+        Task<LeaveRequestDto?> GetByIdAsync(Guid id);
         Task<IEnumerable<LeaveRequestDto>> GetByEmployeeIdAsync(Guid employeeId);
+        Task<int> GetPendingCountAsync();
         Task<LeaveRequestDto> ApplyLeaveAsync(CreateLeaveRequestDto dto);
         Task<bool> UpdateLeaveStatusAsync(Guid id, string status, Guid approvedByUserId);
-        Task<bool> DeleteLeaveRequestAsync(Guid id);
+        Task<bool> DeleteLeaveRequestAsync(Guid id, bool isAdmin = false);
     }
 }

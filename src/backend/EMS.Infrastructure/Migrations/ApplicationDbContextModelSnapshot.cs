@@ -95,7 +95,7 @@ namespace EMS.Infrastructure.Migrations
                             Email = "admin@ems.com",
                             FullName = "System Administrator",
                             IsActive = true,
-                            PasswordHash = "Admin123!",
+                            PasswordHash = "PBKDF2$SHA256$100000$RU1TX0FkbWluX1NhbHQwMQ==$H5cJGi+HUir1BJGN7aC1bPaNXygDeLl5M1q/7dJRDMo=",
                             RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
                             UserName = "admin"
                         },
@@ -106,7 +106,7 @@ namespace EMS.Infrastructure.Migrations
                             Email = "user1@ems.com",
                             FullName = "John Doe",
                             IsActive = true,
-                            PasswordHash = "User123!",
+                            PasswordHash = "PBKDF2$SHA256$100000$RU1TX1VzZXIxX1NhbHQwMg==$aIJVVzgZt10TwlaQgg7NgYoRUiS2e3eCKazbIkmOUoE=",
                             RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
                             UserName = "user1"
                         },
@@ -117,7 +117,7 @@ namespace EMS.Infrastructure.Migrations
                             Email = "user2@ems.com",
                             FullName = "Jane Smith",
                             IsActive = true,
-                            PasswordHash = "User123!",
+                            PasswordHash = "PBKDF2$SHA256$100000$RU1TX1VzZXIyX1NhbHQwMw==$cAPp8bXgGHTE8hMqBqd9GiRqI7wYguY52kx+VvV6zWQ=",
                             RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
                             UserName = "user2"
                         });

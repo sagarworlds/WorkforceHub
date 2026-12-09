@@ -2,7 +2,7 @@
   <div class="page-header">
     <div>
       <h1 class="page-title">Employee Directory</h1>
-      <p style="color: var(--text-muted); font-size: 0.9rem;">Manage all company staff members, their roles, and departments.</p>
+      <p style="color: var(--text-muted); font-size: 0.9rem;">Manage all company staff members, their roles, and account links.</p>
     </div>
     <button *ngIf="isAdmin" class="btn btn-primary" routerLink="/employees/new">
       <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -11,6 +11,21 @@
   </div>
 
   <div class="card" style="padding: 0; overflow: hidden;">
+    <div class="filter-bar" *ngIf="!isLoading && !errorMessage && employees.length > 0">
+      <input
+        type="search"
+        [(ngModel)]="searchTerm"
+        (ngModelChange)="onFilterChange()"
+        placeholder="Search by name, email, department..."
+        aria-label="Search employees"
+      >
+      <select [(ngModel)]="linkFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by login account link">
+        <option value="">All Account States</option>
+        <option value="linked">Linked Login</option>
+        <option value="unlinked">Unlinked</option>
+      </select>
+    </div>
+
     <!-- Loading State -->
     <div *ngIf="isLoading" class="state-container">
       <div class="spinner"></div>
@@ -24,42 +39,50 @@
     </div>
 
     <!-- Empty State -->
-    <div *ngIf="!isLoading && !errorMessage && employees.length === 0" class="state-container">
+    <div *ngIf="!isLoading && !errorMessage && filteredEmployees.length === 0" class="state-container">
       <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted); margin-bottom: 1rem;"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-      <p>No employees found in the directory.</p>
-      <button *ngIf="isAdmin" class="btn btn-primary" style="margin-top: 1rem;" routerLink="/employees/new">Add First Employee</button>
+      <p>{{ employees.length === 0 ? 'No employees found in the directory.' : 'No employees match the current filters.' }}</p>
+      <button *ngIf="isAdmin && employees.length === 0" class="btn btn-primary" style="margin-top: 1rem;" routerLink="/employees/new">Add First Employee</button>
     </div>
 
     <!-- Table -->
-    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && employees.length > 0">
+    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && pagedEmployees.length > 0">
       <table>
         <thead>
           <tr>
             <th>Name</th>
             <th>Email</th>
-            <th>Phone</th>
             <th>Department</th>
             <th>Designation</th>
+            <th>Login Account</th>
             <th>Salary</th>
             <th>Status</th>
             <th *ngIf="isAdmin" style="text-align: right;">Actions</th>
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let emp of employees">
+          <tr *ngFor="let emp of pagedEmployees">
             <td>
               <div style="font-weight: 600; color: var(--text-main);">
                 {{ emp.firstName }} {{ emp.lastName }}
               </div>
+              <div style="font-size: 0.8rem; color: var(--text-muted);">{{ emp.phone || '-' }}</div>
             </td>
             <td>{{ emp.email }}</td>
-            <td>{{ emp.phone || '-' }}</td>
             <td>
               <span class="badge badge-info" style="font-weight: 500;">
                 {{ emp.departmentName || 'Unassigned' }}
               </span>
             </td>
             <td>{{ emp.designationName || 'Unassigned' }}</td>
+            <td>
+              <span *ngIf="emp.applicationUserId" class="badge badge-success">
+                {{ emp.linkedUserName || 'Linked' }}
+              </span>
+              <span *ngIf="!emp.applicationUserId" class="badge badge-warning">
+                Unlinked
+              </span>
+            </td>
             <td style="font-weight: 500;">{{ emp.salary | currency }}</td>
             <td>
               <span [class]="emp.isActive ? 'badge badge-success' : 'badge badge-danger'">
@@ -71,7 +94,7 @@
                 <button class="btn-icon btn-edit" (click)="editEmployee(emp.id)" title="Edit Employee">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                 </button>
-                <button class="btn-icon btn-delete" (click)="deleteEmployee(emp.id)" title="Delete Employee">
+                <button class="btn-icon btn-delete" (click)="requestDelete(emp)" title="Delete Employee">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
                 </button>
               </div>
@@ -80,5 +103,23 @@
         </tbody>
       </table>
     </div>
+
+    <app-pagination
+      *ngIf="!isLoading && !errorMessage"
+      [totalItems]="filteredEmployees.length"
+      [currentPage]="currentPage"
+      [pageSize]="pageSize"
+      (pageChange)="currentPage = $event"
+    ></app-pagination>
   </div>
 </div>
+
+<app-confirm-dialog
+  [isOpen]="!!pendingDeleteEmployee"
+  title="Delete Employee"
+  [message]="'Are you sure you want to delete ' + (pendingDeleteEmployee?.firstName || '') + ' ' + (pendingDeleteEmployee?.lastName || '') + '? This action cannot be undone.'"
+  confirmText="Delete Employee"
+  [isProcessing]="isDeleting"
+  (confirmed)="confirmDelete()"
+  (cancelled)="cancelDelete()"
+></app-confirm-dialog>

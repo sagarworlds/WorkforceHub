@@ -5,5 +5,6 @@
     <Project Path="src/backend/EMS.Application/EMS.Application.csproj" />
     <Project Path="src/backend/EMS.Domain/EMS.Domain.csproj" />
     <Project Path="src/backend/EMS.Infrastructure/EMS.Infrastructure.csproj" />
+    <Project Path="src/backend/EMS.Tests/EMS.Tests.csproj" />
   </Folder>
 </Solution>

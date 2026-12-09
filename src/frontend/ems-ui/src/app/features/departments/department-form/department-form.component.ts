@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { DepartmentService, CreateDepartment, UpdateDepartment } from '../department.service';
+import { ToastService } from '../../../core/services/toast.service';
 
 @Component({
   selector: 'app-department-form',
@@ -16,6 +17,7 @@ export class DepartmentFormComponent implements OnInit {
   private departmentService = inject(DepartmentService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
+  private toastService = inject(ToastService);
 
   departmentForm!: FormGroup;
   isEditMode = false;
@@ -81,11 +83,12 @@ export class DepartmentFormComponent implements OnInit {
       this.departmentService.updateDepartment(this.departmentId, updatePayload).subscribe({
         next: () => {
           this.isSubmitting = false;
+          this.toastService.showSuccess('Department updated.');
           this.router.navigate(['/departments']);
         },
         error: (err) => {
           console.error('Failed to update department', err);
-          this.errorMessage = 'Failed to update department. Please try again.';
+          this.errorMessage = err?.error?.detail || 'Failed to update department. Please try again.';
           this.isSubmitting = false;
         }
       });
@@ -98,11 +101,12 @@ export class DepartmentFormComponent implements OnInit {
       this.departmentService.createDepartment(createPayload).subscribe({
         next: () => {
           this.isSubmitting = false;
+          this.toastService.showSuccess('Department created.');
           this.router.navigate(['/departments']);
         },
         error: (err) => {
           console.error('Failed to create department', err);
-          this.errorMessage = 'Failed to create department. Please check values.';
+          this.errorMessage = err?.error?.detail || 'Failed to create department. Please check values.';
           this.isSubmitting = false;
         }
       });

@@ -13,6 +13,8 @@ export interface Employee {
   dateOfJoining: string;
   departmentId: string;
   designationId: string;
+  applicationUserId?: string | null;
+  linkedUserName?: string | null;
   salary: number;
   address: string | null;
   status: string;
@@ -81,6 +83,6 @@ export class EmployeeService {
   }
 
   getMe(): Observable<Employee> {
-    return this.api.get<Employee>('api/Employee/me');
+    return this.api.get<Employee>(`${this.endpoint}/me`);
   }
 }

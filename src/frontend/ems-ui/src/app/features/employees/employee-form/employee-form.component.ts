@@ -2,6 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ToastService } from '../../../core/services/toast.service';
 import { EmployeeService, CreateEmployee, UpdateEmployee } from '../employee.service';
 import { DepartmentService, Department } from '../../departments/department.service';
 import { DesignationService, Designation } from '../../designations/designation.service';
@@ -20,6 +21,7 @@ export class EmployeeFormComponent implements OnInit {
   private designationService = inject(DesignationService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
+  private toastService = inject(ToastService);
 
   employeeForm!: FormGroup;
   isEditMode = false;
@@ -139,11 +141,12 @@ export class EmployeeFormComponent implements OnInit {
       this.employeeService.updateEmployee(this.employeeId, updatePayload).subscribe({
         next: () => {
           this.isSubmitting = false;
+          this.toastService.showSuccess('Employee profile updated.');
           this.router.navigate(['/employees']);
         },
         error: (err) => {
           console.error('Failed to update employee', err);
-          this.errorMessage = 'Failed to update employee. Please check details.';
+          this.errorMessage = err?.error?.detail || 'Failed to update employee. Please check details.';
           this.isSubmitting = false;
         }
       });
@@ -166,11 +169,12 @@ export class EmployeeFormComponent implements OnInit {
       this.employeeService.createEmployee(createPayload).subscribe({
         next: () => {
           this.isSubmitting = false;
+          this.toastService.showSuccess('Employee created.');
           this.router.navigate(['/employees']);
         },
         error: (err) => {
           console.error('Failed to create employee', err);
-          this.errorMessage = 'Failed to add employee. Please ensure all values are valid.';
+          this.errorMessage = err?.error?.detail || 'Failed to add employee. Please ensure all values are valid.';
           this.isSubmitting = false;
         }
       });

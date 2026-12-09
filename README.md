@@ -1,135 +1,111 @@
-# WorkforceHub
+# WorkforceHub (EMS)
 
-A modern, full-stack workforce management platform built using a **Clean Architecture** backend in ASP.NET Core and a responsive **Standalone Component** frontend in Angular.
-
----
-
-## 🏷️ Tech Stack Badges
-
-![.NET](https://img.shields.io/badge/.NET%2010-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)
-![Entity Framework Core](https://img.shields.io/badge/Entity%20Framework%20Core-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
-![Angular](https://img.shields.io/badge/Angular-DD0031?style=for-the-badge&logo=angular&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
-![JWT](https://img.shields.io/badge/JWT-000000?style=for-the-badge&logo=json-web-tokens&logoColor=white)
-![SCSS](https://img.shields.io/badge/SCSS-CC6699?style=for-the-badge&logo=sass&logoColor=white)
+A full-stack Employee Management System built with a **Clean Architecture** ASP.NET Core Web API backend and a **Standalone Component** Angular frontend.
 
 ---
 
-## 🚀 Key Features
+## Tech Stack
 
-### 🔐 Authentication & Role-Based Access
-* **Secure JWT Login**: Secure authentication with JSON Web Tokens (JWT) stored in client storage.
-* **Role-Based Views**: Dynamic sidebar navigation adapting to roles:
-   * **Admin Panel**: Employee CRUD, Department & Designation Management, Attendance auditing, and Leave Request approval.
-   * **Self Service (Employee Panel)**: Personal profile details, daily Clock-In/Clock-Out logging, and vacation/medical leave applications.
-* **Email-Based Account Linking**: Fully automated linking behind the scenes. When a new Employee record is created or a user registers, the system matches their email address and links the login [...]
+### Backend (ASP.NET Core `.NET 10`)
+* **Architecture**: Clean Architecture (`EMS.Domain`, `EMS.Application`, `EMS.Infrastructure`, `EMS.API`, `EMS.Tests`)
+* **Database**: Entity Framework Core with SQLite (`EMS.db`)
+* **Authentication & Security**: JWT Bearer auth, PBKDF2-SHA256 salted password hashing (`Pbkdf2PasswordHasher`), role-based & ownership authorization, and global `ProblemDetails` exception handling
+* **Validation & Mapping**: FluentValidation (`ValidationFilter`) and explicit static entity mapping extensions (`EntityMappings`)
+* **Logging & Auditing**: Serilog file/console logging plus automated `AuditLogs` tracking (`UserId`, `RecordId`, `OldValue`, `NewValue`, `IpAddress` with sensitive fields redacted)
 
-### 👥 Employee Profile & Directory
-* **Interactive Directory**: Detailed directory list with searchable details, status indicators, and department/designation badges.
-* **Complete Employee Profile**: Centralized profile tracking including salary, contact information, date of birth, and date of joining.
-
-### 🏢 Department & Designation Configuration
-* **Business Units**: Track organizational divisions (e.g. IT, HR, Marketing) and employee counts per department.
-* **Grade/Titles**: Configure job titles, grades, and descriptions.
-
-### ⏱️ Attendance Logging
-* **Interactive Clock Card**: Single-click Clock-In and Clock-Out widget for employees.
-* **Late Flags**: Automatically flags arrivals after 9:15 AM as `Late`, otherwise marking them as `Present`.
-* **Remarks Logging**: Allows logging custom shift remarks on check-out.
-* **Admin Auditing**: Allows administrators to view, log, or override shifts for any employee.
-
-### 📅 Leave Requests
-* **Validation & Calculations**: Automatic leave duration calculation (`totalDays`) with checks preventing out-of-order date entries.
-* **Approval Workflows**: Streamlined dashboard allowing admins to review, approve, or reject pending requests. Employees can cancel their own pending requests.
-
-### 📊 Metric Dashboard
-* **Dynamic Counters**: Live counts of employees, departments, and pending requests loaded dynamically using RxJS.
+### Frontend (Angular 21)
+* **Architecture**: Standalone Components, lazy-loaded routes, and service-based observables
+* **Routing & Auth**: `authGuard`, `adminGuard`, JWT expiration validation, and HTTP `401` interceptor handling
+* **Styling**: Vanilla SCSS with centralized CSS variables and shared utilities in `src/styles.scss`
+* **Testing**: Vitest via `@angular/build:unit-test` (and backend `xUnit` + `WebApplicationFactory` integration tests)
 
 ---
 
-## 🛠️ Tech Stack
+## Key Features
 
-### Backend (ASP.NET Core Web API)
-* **Architecture**: Clean Architecture pattern (Domain, Application, Infrastructure, API).
-* **Database**: Entity Framework Core with SQLite (`ems.db`).
-* **Validation**: FluentValidation.
-* **Mapping**: AutoMapper conversions between Entities and DTOs.
-* **Auditing**: Overridden `SaveChangesAsync` which automatically writes record additions, modifications, and deletions into an `AuditLogs` table.
-
-### Frontend (Angular)
-* **Architecture**: Angular Standalone Components (no `NgModule` clutter) and modular services.
-* **Routing**: Lazy-loaded routes guarded by an asynchronous `AuthGuard`.
-* **State Management**: Service-based reactive state using Observables.
-* **Styling**: Vanilla SCSS utilizing a centralized CSS Variable design system (colors, borders, status badges, typography).
-* **Polyester/Polyfills**: Integrated `zone.js` for automatic change detection during asynchronous HTTP events.
+* **Authentication & Self-Registration**: Login (`/login`) and employee self-registration (`/register`) with automatic email matching to existing unlinked employee profiles.
+* **Admin Panel & User Management**: Employee CRUD with login-account link visibility, User Account provisioning/activation (`/users`), Department & Designation management, company-wide Pending Leave Queue + full leave history, and attendance administration.
+* **Self Service (Available to both Employees and Admins)**: Personal profile (`/my-profile`), daily Clock-In/Clock-Out (`/attendance`), leave requests (`/leave`, `/leave/new`), change password (`/change-password`), and live role-specific dashboard metrics.
+* **Server-Enforced Business Rules**:
+  * Duplicate email/department/designation checks (`409 Conflict`)
+  * Referential protection preventing deleting departments/designations with assigned employees
+  * Single daily attendance record per employee, server-side check-in/out validation, and `CheckOutTime >= CheckInTime` enforcement
+  * Server-calculated leave duration, overlapping leave rejection, and `Pending`-only approval transitions
 
 ---
 
-## 🏗️ Project Architecture
+## Project Structure
 
-```
+```text
 src/
 ├── backend/
-│   ├── EMS.Domain/         # Business entities (Employee, Department, AuditLog, etc.)
-│   ├── EMS.Application/    # Interfaces, DTOs, Services business logic, Mappings, Validators
-│   ├── EMS.Infrastructure/ # Persistence layer, SQLite DbContext, Migrations, JWT Token generation
-│   └── EMS.API/            # Controllers and HTTP endpoints
+│   ├── EMS.Domain/         # Core domain entities
+│   ├── EMS.Application/    # DTOs, interfaces, services, validators, explicit mappings
+│   ├── EMS.Infrastructure/ # EF Core SQLite DbContext, migrations, password hasher, JWT service
+│   ├── EMS.API/            # Controllers, validation filter, exception middleware, Program.cs
+│   └── EMS.Tests/          # Unit tests and WebApplicationFactory integration tests
 └── frontend/
-    └── ems-ui/             # Angular Standalone application
+    └── ems-ui/             # Angular standalone SPA
 ```
 
 ---
 
-## 🏃 Run the Application
+## Getting Started
 
-### 💾 1. Database Setup
-The SQLite database file `EMS.db` is configured in `appsettings.json`. Migrations are pre-configured. To update or create the database:
-```bash
-# Navigate to the backend directory
-cd src/backend
+### 1. Configure Secrets (Production vs Development)
+* **Development**: `src/backend/EMS.API/appsettings.Development.json` provides a development-only `Jwt:Key` and local CORS origins (`http://localhost:4200`, `https://localhost:4200`).
+* **Production**: `appsettings.json` intentionally leaves `Jwt:Key` empty. Provide a signing key (>= 32 characters) and allowed CORS origins via environment variables or .NET User Secrets:
+  ```powershell
+  cd src/backend/EMS.API
+  dotnet user-secrets set "Jwt:Key" "your-production-secret-key-at-least-32-chars"
+  ```
 
-# Apply migrations
-dotnet ef database update --project EMS.Infrastructure --startup-project EMS.API
-```
-
-### 🖥️ 2. Run the Backend API
-You can run the API from your IDE (Visual Studio / VS Code) or the CLI:
-```bash
-# Run from the API directory
+### 2. Run the Backend API
+Migrations and initial seeding run automatically on startup via `DatabaseInitializer.InitializeAsync`:
+```powershell
 cd src/backend/EMS.API
 dotnet run
 ```
-* The API runs locally on: `https://localhost:7013` (HTTP: `http://localhost:5232`)
-* Swagger UI is available for endpoint testing at: `https://localhost:7013/swagger/index.html`
+* **HTTPS**: `https://localhost:7013` (Swagger UI: `https://localhost:7013/swagger`)
+* **HTTP**: `http://localhost:5281`
+
+### 3. Run the Frontend Angular App
+```powershell
+cd src/frontend/ems-ui
+npm install
+npm start
+```
+* Open `http://localhost:4200`
 
 ---
 
-## 🔑 Seeded Test Accounts
+## Running Tests
 
-The system comes pre-populated with these user login accounts for testing:
+### Backend Tests (`xUnit`)
+```powershell
+dotnet test EMS.slnx
+```
 
-| Username | Password | Role | Description |
+### Frontend Tests (`Vitest`)
+```powershell
+cd src/frontend/ems-ui
+npm test -- --watch=false
+```
+
+### Frontend Production Build
+```powershell
+cd src/frontend/ems-ui
+npm run build
+```
+
+---
+
+## Seeded Test Accounts
+
+| Username | Password | Role | Notes |
 |---|---|---|---|
-| `admin` | `Admin123!` | **Admin** | System manager with access to all CRUD & approval controls. |
-| `user1` | `User123!` | **Employee** | Seeded employee profile representing **John Doe**. |
-| `user2` | `User123!` | **Employee** | Seeded employee profile representing **Jane Smith**. |
+| `admin` | `Admin123!` | **Admin** | System administrator (`admin@ems.com`). |
+| `user1` | `User123!` | **Employee** | Sample user (`user1@ems.com`). |
+| `user2` | `User123!` | **Employee** | Sample user (`user2@ems.com`). |
 
-> **Note on Initial Setup**: When logging in as `admin` for the first time, make sure to add an employee record with the email `admin@ems.com` under **Employees -> Add Employee**. This automatica[...] 
-
----
-
-## 📖 Additional Resources
-
-- [Angular CLI Overview](https://angular.dev/tools/cli)
-- [.NET Documentation](https://learn.microsoft.com/en-us/dotnet/)
-- [Entity Framework Core](https://learn.microsoft.com/en-us/ef/core/)
-- [FluentValidation](https://fluentvalidation.net/)
-- [AutoMapper](https://automapper.org/)
-
----
-
-## 📝 License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
+> **First-Time Setup**: Create departments and designations as `admin`, then add employee records matching `admin@ems.com`, `user1@ems.com`, or `user2@ems.com` (or register new users with matching emails). Linking happens automatically by email.

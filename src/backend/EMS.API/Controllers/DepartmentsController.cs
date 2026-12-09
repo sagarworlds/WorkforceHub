@@ -1,12 +1,14 @@
-using Microsoft.AspNetCore.Mvc;
-using EMS.Application.DTOs;
-using EMS.Application.Interfaces.Services;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using EMS.Application.DTOs;
+using EMS.Application.Interfaces.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 
 namespace EMS.API.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     public class DepartmentsController : ControllerBase
@@ -25,7 +27,7 @@ namespace EMS.API.Controllers
             return Ok(departments);
         }
 
-        [HttpGet("{id}")]
+        [HttpGet("{id:guid}")]
         public async Task<ActionResult<DepartmentDto>> GetById(Guid id)
         {
             var department = await _departmentService.GetByIdAsync(id);
@@ -34,21 +36,24 @@ namespace EMS.API.Controllers
         }
 
         [HttpPost]
-        public async Task<ActionResult<DepartmentDto>> Create(CreateDepartmentDto dto)
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<DepartmentDto>> Create([FromBody] CreateDepartmentDto dto)
         {
             var department = await _departmentService.CreateAsync(dto);
             return CreatedAtAction(nameof(GetById), new { id = department.Id }, department);
         }
 
-        [HttpPut("{id}")]
-        public async Task<IActionResult> Update(Guid id, UpdateDepartmentDto dto)
+        [HttpPut("{id:guid}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> Update(Guid id, [FromBody] UpdateDepartmentDto dto)
         {
             var result = await _departmentService.UpdateAsync(id, dto);
             if (!result) return NotFound();
             return NoContent();
         }
 
-        [HttpDelete("{id}")]
+        [HttpDelete("{id:guid}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> Delete(Guid id)
         {
             var result = await _departmentService.DeleteAsync(id);

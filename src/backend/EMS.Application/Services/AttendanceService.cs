@@ -2,47 +2,102 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using AutoMapper;
 using EMS.Application.DTOs;
+using EMS.Application.Exceptions;
 using EMS.Application.Interfaces;
 using EMS.Application.Interfaces.Services;
+using EMS.Application.Mappings;
 using EMS.Domain.Entities;
 
 namespace EMS.Application.Services
 {
     public class AttendanceService : IAttendanceService
     {
-        private readonly IGenericRepository<Attendance> _repository;
-        private readonly IMapper _mapper;
+        private static readonly TimeSpan LateCutoff = new(9, 15, 0);
 
-        public AttendanceService(IGenericRepository<Attendance> repository, IMapper mapper)
+        private readonly IGenericRepository<Attendance> _repository;
+        private readonly IGenericRepository<Employee> _employeeRepository;
+
+        public AttendanceService(
+            IGenericRepository<Attendance> repository,
+            IGenericRepository<Employee> employeeRepository)
         {
             _repository = repository;
-            _mapper = mapper;
+            _employeeRepository = employeeRepository;
+        }
+
+        public async Task<AttendanceDto?> GetByIdAsync(Guid id)
+        {
+            var attendance = await _repository.GetByIdAsync(id);
+            return attendance?.ToDto();
         }
 
         public async Task<IEnumerable<AttendanceDto>> GetByEmployeeIdAsync(Guid employeeId)
         {
-            var attendances = await _repository.GetAllAsync();
-            var filtered = attendances.Where(a => a.EmployeeId == employeeId);
-            return _mapper.Map<IEnumerable<AttendanceDto>>(filtered);
+            var filtered = await _repository.FindAsync(a => a.EmployeeId == employeeId);
+            return filtered
+                .OrderByDescending(a => a.Date)
+                .Select(a => a.ToDto())
+                .ToList();
         }
 
-        public async Task<AttendanceDto> RecordAttendanceAsync(CreateAttendanceDto dto)
+        public async Task<AttendanceDto> RecordAttendanceAsync(CreateAttendanceDto dto, bool isAdmin = false)
         {
-            var attendance = _mapper.Map<Attendance>(dto);
-            attendance.Id = Guid.NewGuid();
+            var employee = await _employeeRepository.GetByIdAsync(dto.EmployeeId);
+            if (employee == null)
+                throw new NotFoundException($"Employee '{dto.EmployeeId}' not found.");
+
+            var nowUtc = DateTime.UtcNow;
+            var effectiveCheckIn = isAdmin && dto.CheckInTime != default ? dto.CheckInTime : nowUtc;
+            var effectiveDate = isAdmin && dto.Date != default ? dto.Date.ToLocalTime().Date : effectiveCheckIn.ToLocalTime().Date;
+
+            var existingForEmployee = await _repository.FindAsync(a => a.EmployeeId == dto.EmployeeId);
+            if (existingForEmployee.Any(a => a.Date.Date == effectiveDate))
+                throw new ConflictException("Attendance has already been recorded for this date.");
+
+            var computedStatus = effectiveCheckIn.ToLocalTime().TimeOfDay > LateCutoff ? "Late" : "Present";
+            var effectiveStatus = isAdmin && !string.IsNullOrWhiteSpace(dto.Status)
+                ? dto.Status
+                : computedStatus;
+
+            var attendance = new Attendance
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = dto.EmployeeId,
+                Date = effectiveDate,
+                CheckInTime = effectiveCheckIn,
+                Status = effectiveStatus,
+                Remarks = dto.Remarks,
+                CreatedDate = nowUtc
+            };
+
             await _repository.AddAsync(attendance);
             await _repository.SaveChangesAsync();
-            return _mapper.Map<AttendanceDto>(attendance);
+            return attendance.ToDto();
         }
 
-        public async Task<bool> UpdateAttendanceAsync(Guid id, UpdateAttendanceDto dto)
+        public async Task<bool> UpdateAttendanceAsync(Guid id, UpdateAttendanceDto dto, bool isAdmin = false)
         {
             var attendance = await _repository.GetByIdAsync(id);
             if (attendance == null) return false;
 
-            _mapper.Map(dto, attendance);
+            if (!isAdmin && attendance.CheckOutTime.HasValue)
+                throw new ConflictException("Shift has already been checked out.");
+
+            var checkOutTime = isAdmin
+                ? (dto.CheckOutTime ?? attendance.CheckOutTime)
+                : DateTime.UtcNow;
+            if (checkOutTime.HasValue && checkOutTime.Value < attendance.CheckInTime)
+                throw new BusinessRuleException("Check-out time cannot be earlier than check-in time.");
+
+            attendance.CheckOutTime = checkOutTime;
+            attendance.Remarks = dto.Remarks ?? attendance.Remarks;
+
+            if (isAdmin && !string.IsNullOrWhiteSpace(dto.Status))
+            {
+                attendance.Status = dto.Status;
+            }
+
             _repository.Update(attendance);
             await _repository.SaveChangesAsync();
             return true;

@@ -6,6 +6,14 @@
     </div>
   </div>
 
+  <div *ngIf="!isLoading && !hasLinkedProfile" class="card" style="background-color: #fef3c7; border-color: #fcd34d; color: #92400e; margin-bottom: 1.5rem; padding: 1rem;">
+    Your login account is not yet linked to an employee profile. Self-service profile, attendance, and leave actions require a matching employee email record.
+  </div>
+
+  <div *ngIf="errorMessage && !isLoading" class="alert-error">
+    {{ errorMessage }}
+  </div>
+
   <!-- Loading State -->
   <div *ngIf="isLoading" class="card" style="display: flex; justify-content: center; align-items: center; padding: 4rem; margin-top: 2rem;">
     <div class="spinner"></div>
@@ -21,7 +29,7 @@
       </div>
       <div class="card-info">
         <h3>{{ isAdmin ? 'Total Employees' : 'My Profile' }}</h3>
-        <p class="stat-value">{{ isAdmin ? employeeCount : 'View details' }}</p>
+        <p class="stat-value">{{ isAdmin ? employeeCount : (hasLinkedProfile ? 'Active' : 'Unlinked') }}</p>
       </div>
     </div>
 
@@ -42,7 +50,7 @@
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
       </div>
       <div class="card-info">
-        <h3>{{ isAdmin ? 'Review Requests' : 'My Pending Leaves' }}</h3>
+        <h3>{{ isAdmin ? 'Pending Requests' : 'My Pending Leaves' }}</h3>
         <p class="stat-value">{{ pendingLeavesCount }}</p>
       </div>
     </div>
@@ -58,7 +66,9 @@
         </div>
         <div>
           <h4 style="font-size: 1rem; font-weight: 600; margin-bottom: 0.25rem; color: var(--text-main);">Clock Attendance</h4>
-          <p style="font-size: 0.8rem; color: var(--text-muted);">Check in/out or view your shifts logs.</p>
+          <p style="font-size: 0.8rem; color: var(--text-muted);">
+            {{ todayAttendanceStatus ? "Today's status: " + todayAttendanceStatus : 'Check in/out or view your shift logs.' }}
+          </p>
         </div>
       </div>
 

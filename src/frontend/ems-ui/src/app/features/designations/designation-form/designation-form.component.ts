@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { DesignationService, CreateDesignation, UpdateDesignation } from '../designation.service';
+import { ToastService } from '../../../core/services/toast.service';
 
 @Component({
   selector: 'app-designation-form',
@@ -16,6 +17,7 @@ export class DesignationFormComponent implements OnInit {
   private designationService = inject(DesignationService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
+  private toastService = inject(ToastService);
 
   designationForm!: FormGroup;
   isEditMode = false;
@@ -81,11 +83,12 @@ export class DesignationFormComponent implements OnInit {
       this.designationService.updateDesignation(this.designationId, updatePayload).subscribe({
         next: () => {
           this.isSubmitting = false;
+          this.toastService.showSuccess('Designation updated.');
           this.router.navigate(['/designations']);
         },
         error: (err) => {
           console.error('Failed to update designation', err);
-          this.errorMessage = 'Failed to update designation. Please try again.';
+          this.errorMessage = err?.error?.detail || 'Failed to update designation. Please try again.';
           this.isSubmitting = false;
         }
       });
@@ -98,11 +101,12 @@ export class DesignationFormComponent implements OnInit {
       this.designationService.createDesignation(createPayload).subscribe({
         next: () => {
           this.isSubmitting = false;
+          this.toastService.showSuccess('Designation created.');
           this.router.navigate(['/designations']);
         },
         error: (err) => {
           console.error('Failed to create designation', err);
-          this.errorMessage = 'Failed to create designation. Please check values.';
+          this.errorMessage = err?.error?.detail || 'Failed to create designation. Please check values.';
           this.isSubmitting = false;
         }
       });

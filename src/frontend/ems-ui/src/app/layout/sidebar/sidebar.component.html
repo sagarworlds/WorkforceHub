@@ -12,22 +12,26 @@
     <div class="nav-group" *ngIf="isAdmin()">
       <span class="nav-label">Administration</span>
       <a routerLink="/employees" routerLinkActive="active">Employees</a>
+      <a routerLink="/users" routerLinkActive="active">User Accounts</a>
       <a routerLink="/departments" routerLinkActive="active">Departments</a>
       <a routerLink="/designations" routerLinkActive="active">Designations</a>
       <a routerLink="/attendance" routerLinkActive="active">Attendance</a>
       <a routerLink="/leave" routerLinkActive="active">Leave Requests</a>
     </div>
 
-    <div class="nav-group" *ngIf="isEmployee()">
+    <div class="nav-group">
       <span class="nav-label">Self Service</span>
       <a routerLink="/my-profile" routerLinkActive="active">My Profile</a>
-      <a routerLink="/attendance" routerLinkActive="active">Attendance</a>
-      <a routerLink="/leave-requests" routerLinkActive="active">Leave Requests</a>
+      <a *ngIf="!isAdmin()" routerLink="/departments" routerLinkActive="active">Departments</a>
+      <a *ngIf="!isAdmin()" routerLink="/designations" routerLinkActive="active">Designations</a>
+      <a *ngIf="!isAdmin()" routerLink="/attendance" routerLinkActive="active">Attendance</a>
+      <a *ngIf="!isAdmin()" routerLink="/leave-requests" routerLinkActive="active">Leave Requests</a>
+      <a routerLink="/change-password" routerLinkActive="active">Change Password</a>
     </div>
 
     <div class="nav-group">
       <span class="nav-label">System</span>
-      <a (click)="logout()" style="cursor: pointer">Logout</a>
+      <button type="button" class="logout-btn" (click)="logout()">Logout</button>
     </div>
   </nav>
 </nav>

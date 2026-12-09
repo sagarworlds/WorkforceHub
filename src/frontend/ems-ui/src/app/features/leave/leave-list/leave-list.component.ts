@@ -2,14 +2,18 @@ import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { catchError, forkJoin, of } from 'rxjs';
 import { LeaveService, LeaveRequest, UpdateLeaveStatus } from '../leave.service';
 import { EmployeeService, Employee } from '../../employees/employee.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { ToastService } from '../../../core/services/toast.service';
+import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
 
 @Component({
   selector: 'app-leave-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, ConfirmDialogComponent, PaginationComponent],
   templateUrl: './leave-list.component.html',
   styleUrls: ['./leave-list.component.scss']
 })
@@ -17,41 +21,88 @@ export class LeaveListComponent implements OnInit {
   private leaveService = inject(LeaveService);
   private employeeService = inject(EmployeeService);
   private authService = inject(AuthService);
+  private toastService = inject(ToastService);
 
-  // States
   records: LeaveRequest[] = [];
+  allCompanyRecords: LeaveRequest[] = [];
   employees: Employee[] = [];
+  selfEmployee: Employee | null = null;
+
+  isAdmin = false;
+  adminTab: 'queue' | 'all' | 'mine' = 'queue';
   selectedEmployeeId = '';
-  currentEmployee: Employee | null = null;
+  statusFilter = '';
+  searchTerm = '';
+  currentPage = 1;
+  readonly pageSize = 10;
+
   isLoading = false;
   isActionLoading = false;
   errorMessage = '';
-  isAdmin = false;
+
+  pendingCancelLeave: LeaveRequest | null = null;
 
   ngOnInit(): void {
     this.isAdmin = this.authService.isAdmin();
     if (this.isAdmin) {
-      this.loadAllEmployees();
+      this.loadAdminData();
     } else {
       this.loadSelfEmployee();
     }
   }
 
-  loadAllEmployees(): void {
+  get pendingQueueCount(): number {
+    return this.allCompanyRecords.filter(r => r.status === 'Pending').length;
+  }
+
+  get filteredRecords(): LeaveRequest[] {
+    let source = this.records;
+    if (this.isAdmin && this.adminTab === 'queue') {
+      source = this.allCompanyRecords.filter(r => r.status === 'Pending');
+    } else if (this.isAdmin && this.adminTab === 'all') {
+      source = this.selectedEmployeeId
+        ? this.allCompanyRecords.filter(r => r.employeeId === this.selectedEmployeeId)
+        : this.allCompanyRecords;
+    }
+
+    const query = this.searchTerm.trim().toLowerCase();
+    return source.filter(rec => {
+      const matchesStatus = !this.statusFilter || rec.status === this.statusFilter;
+      const matchesQuery =
+        !query ||
+        rec.leaveType.toLowerCase().includes(query) ||
+        rec.reason.toLowerCase().includes(query) ||
+        (rec.employeeName?.toLowerCase().includes(query) ?? false);
+      return matchesStatus && matchesQuery;
+    });
+  }
+
+  get pagedRecords(): LeaveRequest[] {
+    const start = (this.currentPage - 1) * this.pageSize;
+    return this.filteredRecords.slice(start, start + this.pageSize);
+  }
+
+  loadAdminData(): void {
     this.isLoading = true;
-    this.employeeService.getEmployees().subscribe({
-      next: (data) => {
-        this.employees = data;
-        if (data.length > 0) {
-          this.selectedEmployeeId = data[0].id;
-          this.onEmployeeChange();
-        } else {
-          this.isLoading = false;
+    this.errorMessage = '';
+
+    forkJoin({
+      leaves: this.leaveService.getAll(),
+      emps: this.employeeService.getEmployees(),
+      self: this.employeeService.getMe().pipe(catchError(() => of(null)))
+    }).subscribe({
+      next: ({ leaves, emps, self }) => {
+        this.allCompanyRecords = leaves;
+        this.employees = emps;
+        this.selfEmployee = self;
+        if (this.adminTab === 'mine') {
+          this.records = self ? leaves.filter(l => l.employeeId === self.id) : [];
         }
+        this.isLoading = false;
       },
       error: (err) => {
-        console.error('Failed to load employees', err);
-        this.errorMessage = 'Failed to load employee list.';
+        console.error('Failed to load leave directory', err);
+        this.errorMessage = err?.error?.detail || 'Failed to load leave requests.';
         this.isLoading = false;
       }
     });
@@ -59,24 +110,18 @@ export class LeaveListComponent implements OnInit {
 
   loadSelfEmployee(): void {
     this.isLoading = true;
+    this.errorMessage = '';
     this.employeeService.getMe().subscribe({
       next: (emp) => {
-        this.currentEmployee = emp;
-        this.selectedEmployeeId = emp.id;
+        this.selfEmployee = emp;
         this.loadLeaveRecords(emp.id);
       },
       error: (err) => {
         console.error('Failed to load self profile', err);
-        this.errorMessage = 'Failed to fetch your profile information.';
+        this.errorMessage = err?.error?.detail || 'Failed to fetch your profile information.';
         this.isLoading = false;
       }
     });
-  }
-
-  onEmployeeChange(): void {
-    if (!this.selectedEmployeeId) return;
-    this.currentEmployee = this.employees.find(e => e.id === this.selectedEmployeeId) || null;
-    this.loadLeaveRecords(this.selectedEmployeeId);
   }
 
   loadLeaveRecords(employeeId: string): void {
@@ -84,15 +129,30 @@ export class LeaveListComponent implements OnInit {
     this.errorMessage = '';
     this.leaveService.getByEmployee(employeeId).subscribe({
       next: (data) => {
-        this.records = data.sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
+        this.records = data;
         this.isLoading = false;
       },
       error: (err) => {
         console.error('Failed to load leave history', err);
-        this.errorMessage = 'Failed to load leave records.';
+        this.errorMessage = err?.error?.detail || 'Failed to load leave records.';
         this.isLoading = false;
       }
     });
+  }
+
+  switchAdminTab(tab: 'queue' | 'all' | 'mine'): void {
+    this.adminTab = tab;
+    this.currentPage = 1;
+    this.statusFilter = '';
+    if (tab === 'mine') {
+      this.records = this.selfEmployee
+        ? this.allCompanyRecords.filter(l => l.employeeId === this.selfEmployee!.id)
+        : [];
+    }
+  }
+
+  onFilterChange(): void {
+    this.currentPage = 1;
   }
 
   approveLeave(id: string): void {
@@ -104,46 +164,58 @@ export class LeaveListComponent implements OnInit {
   }
 
   private updateStatus(id: string, status: 'Approved' | 'Rejected'): void {
-    const adminUserId = this.authService.getUserId();
-    if (!adminUserId) {
-      alert('Authentication error: Unable to determine your administrator ID.');
-      return;
-    }
-
     this.isActionLoading = true;
-    const payload: UpdateLeaveStatus = {
-      status,
-      approvedByUserId: adminUserId
-    };
+    const payload: UpdateLeaveStatus = { status };
 
     this.leaveService.updateLeaveStatus(id, payload).subscribe({
       next: () => {
-        this.loadLeaveRecords(this.selectedEmployeeId);
         this.isActionLoading = false;
+        this.toastService.showSuccess(`Leave request ${status.toLowerCase()}.`);
+        this.loadAdminData();
       },
       error: (err) => {
-        console.error('Failed to update leave status', err);
-        alert('Failed to update leave status.');
         this.isActionLoading = false;
+        this.toastService.showError(err?.error?.detail || 'Failed to update leave status.');
       }
     });
   }
 
-  deleteLeave(id: string): void {
-    if (confirm('Are you sure you want to cancel this leave request?')) {
-      this.isActionLoading = true;
-      this.leaveService.deleteLeave(id).subscribe({
-        next: () => {
-          this.loadLeaveRecords(this.selectedEmployeeId);
-          this.isActionLoading = false;
-        },
-        error: (err) => {
-          console.error('Failed to delete leave request', err);
-          alert('Failed to cancel leave request.');
-          this.isActionLoading = false;
+  requestCancelLeave(rec: LeaveRequest): void {
+    this.pendingCancelLeave = rec;
+  }
+
+  dismissCancelDialog(): void {
+    this.pendingCancelLeave = null;
+  }
+
+  confirmCancelLeave(): void {
+    if (!this.pendingCancelLeave) return;
+    const targetId = this.pendingCancelLeave.id;
+    this.isActionLoading = true;
+
+    this.leaveService.deleteLeave(targetId).subscribe({
+      next: () => {
+        this.isActionLoading = false;
+        this.pendingCancelLeave = null;
+        this.toastService.showSuccess('Leave request cancelled.');
+        if (this.isAdmin) {
+          this.loadAdminData();
+        } else if (this.selfEmployee) {
+          this.loadLeaveRecords(this.selfEmployee.id);
         }
-      });
-    }
+      },
+      error: (err) => {
+        this.isActionLoading = false;
+        this.pendingCancelLeave = null;
+        this.toastService.showError(err?.error?.detail || 'Failed to cancel leave request.');
+      }
+    });
+  }
+
+  canCancel(rec: LeaveRequest): boolean {
+    if (rec.status !== 'Pending') return false;
+    if (!this.isAdmin) return true;
+    return !!this.selfEmployee && rec.employeeId === this.selfEmployee.id;
   }
 
   formatDate(dateStr: string): string {

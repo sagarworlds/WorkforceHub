@@ -1,31 +1,26 @@
 # Frontend Implementation Guide
 
 ## Angular Architecture
-The frontend uses a **Standalone Component** architecture, reducing the need for `NgModules`.
+The frontend uses Angular **Standalone Components** organized by `core`, `layout`, and `features` under `src/frontend/ems-ui/src/app`.
 
-### Core Services
-- **`ApiService`**: The central point for all HTTP communication. All feature services should use this to ensure consistent error handling and request formatting.
-- **`AuthService`**: Manages session state, token storage, and login/logout logic.
+### Core Services, Guards, & Interceptors
+- **`ApiService`**: Central HTTP wrapper around `HttpClient` using `environment.apiUrl`.
+- **`AuthService`**: Handles `/login`, `/register`, token storage, JWT claim decoding, and `exp` expiration checking.
+- **`authGuard` / `adminGuard`**: Protect authenticated routes and admin-only management routes (`/employees*`, `/departments/new|edit`, `/designations/new|edit`).
+- **`authInterceptor`**: Attaches `Authorization: Bearer <token>` and logs out to `/login` on `401 Unauthorized`.
 
 ### Feature Structure
-Each feature is organized under `src/app/features/<feature-name>`.
-- **Service**: Handles API calls for that specific feature (e.g., `EmployeeService`).
-- **Components**: Split into `list` (for tables) and `form` (for Create/Update).
-
-## State Management
-The app currently uses a **Service-based state** (storing data in services and using Observables). For the current scale, this is sufficient.
-
-## Development Workflow
-1. **Adding a New Feature**:
-    - Create a service for the entity.
-    - Create a List component to display data.
-    - Create a Form component for adding/editing.
-    - Add routes to `app.routes.ts`.
-    - Add navigation links to the Sidebar.
+Each module lives under `src/app/features/<feature-name>` with a dedicated service and standalone components:
+- `auth`: `LoginComponent`, `RegisterComponent`, `ChangePasswordComponent`
+- `users`: `UserManagementComponent` + `UserService` (`/users`)
+- `dashboard`: `DashboardComponent` + `DashboardService` (`GET /api/Dashboard/summary`)
+- `employees`: `EmployeeListComponent`, `EmployeeFormComponent`, `EmployeeProfileComponent`
+- `departments`: `DepartmentListComponent`, `DepartmentFormComponent`
+- `designations`: `DesignationListComponent`, `DesignationFormComponent`
+- `attendance`: `AttendanceListComponent`
+- `leave`: `LeaveListComponent`, `LeaveFormComponent`
 
 ## Styling Guidelines
-- **Framework**: Tailwind CSS (Implementation Pending).
-- **Patterns**:
-    - Use a consistent color palette for primary actions (Blue/Indigo), success (Green), and danger (Red).
-    - Tables should be responsive and include action buttons (Edit/Delete).
-    - Forms should use `ReactiveFormsModule` for validation.
+- **Shared UI**: `ToastService` + `ToastContainerComponent`, `ConfirmDialogComponent`, and `PaginationComponent`.
+- **Styling System**: Vanilla SCSS using CSS custom properties (`--primary`, `--surface`, `--border`, etc.) and shared table, form, badge, modal, toast, pagination, and spinner utilities in `src/styles.scss`.
+- **Forms**: Reactive forms (`ReactiveFormsModule`) with inline validation messages and disabled default `<select>` placeholders.

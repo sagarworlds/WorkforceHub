@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using AutoMapper;
 using EMS.Application.DTOs;
+using EMS.Application.Exceptions;
 using EMS.Application.Interfaces;
 using EMS.Application.Interfaces.Services;
+using EMS.Application.Mappings;
 using EMS.Domain.Entities;
 
 namespace EMS.Application.Services
@@ -16,37 +17,38 @@ namespace EMS.Application.Services
         private readonly IGenericRepository<Department> _departmentRepository;
         private readonly IGenericRepository<Designation> _designationRepository;
         private readonly IGenericRepository<ApplicationUser> _userRepository;
-        private readonly IMapper _mapper;
 
         public EmployeeService(
             IGenericRepository<Employee> employeeRepository,
             IGenericRepository<Department> departmentRepository,
             IGenericRepository<Designation> designationRepository,
-            IGenericRepository<ApplicationUser> userRepository,
-            IMapper mapper)
+            IGenericRepository<ApplicationUser> userRepository)
         {
             _employeeRepository = employeeRepository;
             _departmentRepository = departmentRepository;
             _designationRepository = designationRepository;
             _userRepository = userRepository;
-            _mapper = mapper;
         }
 
         public async Task<IEnumerable<EmployeeDto>> GetAllAsync()
         {
-            var employees = await _employeeRepository.GetAllAsync();
-            var employeeDtos = _mapper.Map<IEnumerable<EmployeeDto>>(employees);
+            var employees = (await _employeeRepository.GetAllAsync()).ToList();
+            var departments = (await _departmentRepository.GetAllAsync()).ToDictionary(d => d.Id, d => d.Name);
+            var designations = (await _designationRepository.GetAllAsync()).ToDictionary(d => d.Id, d => d.Name);
+            var users = (await _userRepository.GetAllAsync()).ToDictionary(u => u.Id, u => u.UserName);
 
-            foreach (var dto in employeeDtos)
+            return employees.Select(emp =>
             {
-                var dept = await _departmentRepository.GetByIdAsync(dto.DepartmentId);
-                dto.DepartmentName = dept?.Name ?? "Unknown";
+                departments.TryGetValue(emp.DepartmentId, out var deptName);
+                designations.TryGetValue(emp.DesignationId, out var desigName);
+                string? linkedUser = null;
+                if (emp.ApplicationUserId.HasValue)
+                {
+                    users.TryGetValue(emp.ApplicationUserId.Value, out linkedUser);
+                }
 
-                var desig = await _designationRepository.GetByIdAsync(dto.DesignationId);
-                dto.DesignationName = desig?.Name ?? "Unknown";
-            }
-
-            return employeeDtos;
+                return emp.ToDto(deptName, desigName, linkedUser);
+            }).ToList();
         }
 
         public async Task<EmployeeDto?> GetByIdAsync(Guid id)
@@ -54,14 +56,7 @@ namespace EMS.Application.Services
             var employee = await _employeeRepository.GetByIdAsync(id);
             if (employee == null) return null;
 
-            var dto = _mapper.Map<EmployeeDto>(employee);
-            var dept = await _departmentRepository.GetByIdAsync(dto.DepartmentId);
-            dto.DepartmentName = dept?.Name ?? "Unknown";
-
-            var desig = await _designationRepository.GetByIdAsync(dto.DesignationId);
-            dto.DesignationName = desig?.Name ?? "Unknown";
-
-            return dto;
+            return await MapWithLookupsAsync(employee);
         }
 
         public async Task<EmployeeDto?> GetByUserIdAsync(Guid userId)
@@ -70,29 +65,39 @@ namespace EMS.Application.Services
             var employee = employees.FirstOrDefault();
             if (employee == null) return null;
 
-            return await GetByIdAsync(employee.Id);
+            return await MapWithLookupsAsync(employee);
         }
 
         public async Task<EmployeeDto> CreateAsync(CreateEmployeeDto dto)
         {
-            var employee = _mapper.Map<Employee>(dto);
-            employee.Id = Guid.NewGuid();
+            await EnsureValidReferencesAsync(dto.DepartmentId, dto.DesignationId);
 
-            // Auto-link to existing user by email if not explicitly provided
+            var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+            var existingEmail = await _employeeRepository.FindAsync(e => e.Email.ToLower() == normalizedEmail);
+            if (existingEmail.Any())
+                throw new ConflictException($"An employee with email '{dto.Email}' already exists.");
+
+            var employee = dto.ToEntity();
+
             if (employee.ApplicationUserId == null)
             {
-                var users = await _userRepository.GetAllAsync();
-                var user = users.FirstOrDefault(u => u.Email.Equals(employee.Email, StringComparison.OrdinalIgnoreCase));
-                if (user != null)
-                {
-                    employee.ApplicationUserId = user.Id;
-                }
+                employee.ApplicationUserId = await FindAvailableUserIdByEmailAsync(normalizedEmail);
+            }
+            else
+            {
+                var linkedUser = await _userRepository.GetByIdAsync(employee.ApplicationUserId.Value);
+                if (linkedUser == null)
+                    throw new BusinessRuleException("Specified ApplicationUserId does not exist.");
+
+                var alreadyLinked = await _employeeRepository.FindAsync(e => e.ApplicationUserId == employee.ApplicationUserId);
+                if (alreadyLinked.Any())
+                    throw new ConflictException("The specified user account is already linked to another employee.");
             }
 
             await _employeeRepository.AddAsync(employee);
             await _employeeRepository.SaveChangesAsync();
 
-            return await GetByIdAsync(employee.Id);
+            return await MapWithLookupsAsync(employee);
         }
 
         public async Task<bool> UpdateAsync(Guid id, UpdateEmployeeDto dto)
@@ -100,8 +105,20 @@ namespace EMS.Application.Services
             var employee = await _employeeRepository.GetByIdAsync(id);
             if (employee == null) return false;
 
-            _mapper.Map(dto, employee);
-            employee.UpdatedDate = DateTime.UtcNow;
+            await EnsureValidReferencesAsync(dto.DepartmentId, dto.DesignationId);
+
+            var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+            var duplicateEmail = await _employeeRepository.FindAsync(e => e.Id != id && e.Email.ToLower() == normalizedEmail);
+            if (duplicateEmail.Any())
+                throw new ConflictException($"Another employee with email '{dto.Email}' already exists.");
+
+            employee.ApplyUpdate(dto);
+
+            if (employee.ApplicationUserId == null)
+            {
+                employee.ApplicationUserId = await FindAvailableUserIdByEmailAsync(normalizedEmail, id);
+            }
+
             _employeeRepository.Update(employee);
             await _employeeRepository.SaveChangesAsync();
             return true;
@@ -115,6 +132,42 @@ namespace EMS.Application.Services
             _employeeRepository.Delete(employee);
             await _employeeRepository.SaveChangesAsync();
             return true;
+        }
+
+        private async Task EnsureValidReferencesAsync(Guid departmentId, Guid designationId)
+        {
+            var dept = await _departmentRepository.GetByIdAsync(departmentId);
+            if (dept == null)
+                throw new BusinessRuleException($"Department '{departmentId}' does not exist.");
+
+            var desig = await _designationRepository.GetByIdAsync(designationId);
+            if (desig == null)
+                throw new BusinessRuleException($"Designation '{designationId}' does not exist.");
+        }
+
+        private async Task<Guid?> FindAvailableUserIdByEmailAsync(string normalizedEmail, Guid? excludeEmployeeId = null)
+        {
+            var matchingUsers = await _userRepository.FindAsync(u => u.Email.ToLower() == normalizedEmail);
+            var user = matchingUsers.FirstOrDefault();
+            if (user == null) return null;
+
+            var existingLink = await _employeeRepository.FindAsync(e =>
+                e.ApplicationUserId == user.Id && (!excludeEmployeeId.HasValue || e.Id != excludeEmployeeId.Value));
+
+            return existingLink.Any() ? null : user.Id;
+        }
+
+        private async Task<EmployeeDto> MapWithLookupsAsync(Employee employee)
+        {
+            var dept = await _departmentRepository.GetByIdAsync(employee.DepartmentId);
+            var desig = await _designationRepository.GetByIdAsync(employee.DesignationId);
+            string? linkedUserName = null;
+            if (employee.ApplicationUserId.HasValue)
+            {
+                linkedUserName = (await _userRepository.GetByIdAsync(employee.ApplicationUserId.Value))?.UserName;
+            }
+
+            return employee.ToDto(dept?.Name, desig?.Name, linkedUserName);
         }
     }
 }

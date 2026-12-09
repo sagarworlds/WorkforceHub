@@ -1,10 +1,7 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { forkJoin } from 'rxjs';
-import { EmployeeService } from '../employees/employee.service';
-import { DepartmentService } from '../departments/department.service';
-import { LeaveService } from '../leave/leave.service';
+import { DashboardService } from './dashboard.service';
 import { AuthService } from '../../core/services/auth.service';
 
 @Component({
@@ -15,18 +12,18 @@ import { AuthService } from '../../core/services/auth.service';
   styleUrls: ['./dashboard.component.scss']
 })
 export class DashboardComponent implements OnInit {
-  private employeeService = inject(EmployeeService);
-  private departmentService = inject(DepartmentService);
-  private leaveService = inject(LeaveService);
+  private dashboardService = inject(DashboardService);
   private authService = inject(AuthService);
 
-  // States
   employeeCount = 0;
   departmentCount = 0;
   pendingLeavesCount = 0;
+  hasLinkedProfile = true;
+  todayAttendanceStatus: string | null = null;
   userName = '';
   isAdmin = false;
   isLoading = false;
+  errorMessage = '';
 
   ngOnInit(): void {
     this.userName = this.authService.getUserName() || 'User';
@@ -36,39 +33,20 @@ export class DashboardComponent implements OnInit {
 
   loadStats(): void {
     this.isLoading = true;
+    this.errorMessage = '';
 
-    forkJoin({
-      emps: this.employeeService.getEmployees(),
-      depts: this.departmentService.getDepartments()
-    }).subscribe({
-      next: ({ emps, depts }) => {
-        this.employeeCount = emps.length;
-        this.departmentCount = depts.length;
-
-        // If employee, load their personal pending leaves
-        const selfEmp = emps.find(e => e.email === this.authService.getUserName() || e.firstName.toLowerCase() === this.authService.getUserName()?.toLowerCase());
-        const empId = selfEmp?.id;
-
-        if (empId) {
-          this.leaveService.getByEmployee(empId).subscribe({
-            next: (leaves) => {
-              this.pendingLeavesCount = leaves.filter(l => l.status === 'Pending').length;
-              this.isLoading = false;
-            },
-            error: (err) => {
-              console.error('Failed to load leave records', err);
-              this.isLoading = false;
-            }
-          });
-        } else {
-          if (this.isAdmin) {
-            this.pendingLeavesCount = 8;
-          }
-          this.isLoading = false;
-        }
+    this.dashboardService.getSummary().subscribe({
+      next: (summary) => {
+        this.employeeCount = summary.employeeCount ?? 0;
+        this.departmentCount = summary.departmentCount;
+        this.pendingLeavesCount = summary.pendingLeavesCount;
+        this.hasLinkedProfile = summary.hasLinkedProfile;
+        this.todayAttendanceStatus = summary.todayAttendanceStatus;
+        this.isLoading = false;
       },
       error: (err) => {
         console.error('Failed to load dashboard metrics', err);
+        this.errorMessage = 'Failed to load dashboard metrics.';
         this.isLoading = false;
       }
     });

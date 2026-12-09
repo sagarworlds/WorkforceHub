@@ -27,7 +27,6 @@ export interface CreateLeaveRequest {
 
 export interface UpdateLeaveStatus {
   status: string; // Approved, Rejected
-  approvedByUserId: string;
 }
 
 @Injectable({
@@ -37,6 +36,10 @@ export class LeaveService {
   private endpoint = 'api/LeaveRequests';
 
   constructor(private api: ApiService) {}
+
+  getAll(): Observable<LeaveRequest[]> {
+    return this.api.getAll<LeaveRequest>(this.endpoint);
+  }
 
   getByEmployee(employeeId: string): Observable<LeaveRequest[]> {
     return this.api.get<LeaveRequest[]>(`${this.endpoint}/employee/${employeeId}`);

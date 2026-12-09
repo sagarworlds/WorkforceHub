@@ -7,6 +7,21 @@ export interface AuthResponse {
   token: string;
   userName: string;
   role: string;
+  expiresAt?: string;
+}
+
+export interface RegisterRequest {
+  username: string;
+  email: string;
+  password: string;
+  fullName: string;
+}
+
+interface JwtPayload {
+  sub?: string;
+  unique_name?: string;
+  role?: string | string[];
+  exp?: number;
 }
 
 @Injectable({
@@ -19,49 +34,48 @@ export class AuthService {
 
   constructor(private http: HttpClient) {}
 
-  login(credentials: any): Observable<AuthResponse> {
+  login(credentials: { username: string; password: string }): Observable<AuthResponse> {
     return this.http.post<AuthResponse>(`${environment.apiUrl}/api/Auth/login`, credentials)
       .pipe(
         tap(res => {
-          localStorage.setItem(this.tokenKey, res.token);
-          localStorage.setItem(this.userKey, res.userName);
-          localStorage.setItem(this.roleKey, res.role);
+          this.setStorageItem(this.tokenKey, res.token);
+          this.setStorageItem(this.userKey, res.userName);
+          this.setStorageItem(this.roleKey, res.role);
         })
       );
   }
 
-  register(userData: any): Observable<any> {
-    return this.http.post(`${environment.apiUrl}/api/Auth/register`, userData);
+  register(userData: RegisterRequest): Observable<{ message: string; userId: string; userName: string; role: string }> {
+    return this.http.post<{ message: string; userId: string; userName: string; role: string }>(
+      `${environment.apiUrl}/api/Auth/register`,
+      userData
+    );
   }
 
   logout(): void {
-    localStorage.removeItem(this.tokenKey);
-    localStorage.removeItem(this.userKey);
-    localStorage.removeItem(this.roleKey);
+    this.removeStorageItem(this.tokenKey);
+    this.removeStorageItem(this.userKey);
+    this.removeStorageItem(this.roleKey);
   }
 
   getToken(): string | null {
-    return localStorage.getItem(this.tokenKey);
+    return this.getStorageItem(this.tokenKey);
   }
 
   getUserName(): string | null {
-    return localStorage.getItem(this.userKey);
+    return this.getStorageItem(this.userKey) || this.decodePayload()?.unique_name || null;
   }
 
   getUserId(): string | null {
-    const token = this.getToken();
-    if (!token) return null;
-    try {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      return payload.sub || null;
-    } catch (e) {
-      console.error('Failed to parse JWT token claims', e);
-      return null;
-    }
+    return this.decodePayload()?.sub || null;
   }
 
   getRole(): string | null {
-    return localStorage.getItem(this.roleKey);
+    const claimRole = this.decodePayload()?.role;
+    if (Array.isArray(claimRole)) {
+      return claimRole[0] || null;
+    }
+    return claimRole || this.getStorageItem(this.roleKey);
   }
 
   isAdmin(): boolean {
@@ -69,6 +83,52 @@ export class AuthService {
   }
 
   isAuthenticated(): boolean {
-    return !!this.getToken();
+    const token = this.getToken();
+    if (!token) return false;
+
+    const payload = this.decodePayload(token);
+    if (!payload) {
+      this.logout();
+      return false;
+    }
+
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      this.logout();
+      return false;
+    }
+
+    return true;
+  }
+
+  private decodePayload(tokenOverride?: string): JwtPayload | null {
+    const token = tokenOverride ?? this.getToken();
+    if (!token) return null;
+
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+
+    try {
+      const base64Url = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = base64Url.padEnd(base64Url.length + ((4 - (base64Url.length % 4)) % 4), '=');
+      return JSON.parse(atob(padded)) as JwtPayload;
+    } catch {
+      return null;
+    }
+  }
+
+  private getStorageItem(key: string): string | null {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+  }
+
+  private setStorageItem(key: string, value: string): void {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, value);
+    }
+  }
+
+  private removeStorageItem(key: string): void {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(key);
+    }
   }
 }

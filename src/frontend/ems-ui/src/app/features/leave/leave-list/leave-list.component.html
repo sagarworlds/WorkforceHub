@@ -2,34 +2,70 @@
   <div class="page-header">
     <div>
       <h1 class="page-title">Leave Request Directory</h1>
-      <p style="color: var(--text-muted); font-size: 0.9rem;">Review and request time off and medical leave.</p>
+      <p style="color: var(--text-muted); font-size: 0.9rem;">Review company leave approvals and submit time-off requests.</p>
     </div>
-    
-    <!-- Apply button for employees / self logging -->
-    <a class="btn btn-primary" routerLink="/leave/new" *ngIf="!isAdmin">
+
+    <a class="btn btn-primary" routerLink="/leave/new">
       <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 0.25rem;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
       Request Time Off
     </a>
-
-    <!-- Admin Employee Selector -->
-    <div *ngIf="isAdmin" class="select-employee-container">
-      <label for="employeeSelect" style="margin-bottom: 0.25rem;">Select Employee:</label>
-      <select id="employeeSelect" [(ngModel)]="selectedEmployeeId" (change)="onEmployeeChange()" style="width: auto; min-width: 250px;">
-        <option *ngFor="let emp of employees" [value]="emp.id">{{ emp.firstName }} {{ emp.lastName }}</option>
-      </select>
-    </div>
   </div>
 
-  <div *ngIf="errorMessage" class="card" style="background-color: #fee2e2; border-color: #fca5a5; color: #991b1b; margin-bottom: 1.5rem; padding: 1rem;">
+  <!-- Admin View Switcher -->
+  <div *ngIf="isAdmin" class="tab-bar" role="tablist">
+    <button type="button" class="tab-btn" [class.active]="adminTab === 'queue'" (click)="switchAdminTab('queue')">
+      Pending Queue
+      <span class="badge badge-warning" *ngIf="pendingQueueCount > 0">{{ pendingQueueCount }}</span>
+    </button>
+    <button type="button" class="tab-btn" [class.active]="adminTab === 'all'" (click)="switchAdminTab('all')">
+      All Requests
+    </button>
+    <button type="button" class="tab-btn" [class.active]="adminTab === 'mine'" (click)="switchAdminTab('mine')">
+      My Requests
+    </button>
+  </div>
+
+  <div *ngIf="errorMessage" class="alert-error">
     {{ errorMessage }}
   </div>
 
+  <div *ngIf="isAdmin && adminTab === 'mine' && !selfEmployee && !isLoading" class="card" style="background-color: #fef3c7; border-color: #fcd34d; color: #92400e; margin-bottom: 1.5rem; padding: 1rem;">
+    Your admin user account is not linked to an employee record yet. Add an employee with your matching work email to submit personal leave requests.
+  </div>
+
   <div class="card" style="padding: 0; overflow: hidden;">
-    <div style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
-      <h3 style="font-size: 1.1rem; color: var(--text-main); font-weight: 600;">
-        Leave History {{ currentEmployee ? 'for ' + currentEmployee.firstName + ' ' + currentEmployee.lastName : '' }}
-      </h3>
-      <span class="badge badge-info" style="font-weight: 600;">{{ records.length }} Requests</span>
+    <div class="filter-bar" *ngIf="!isLoading && !(isAdmin && adminTab === 'mine' && !selfEmployee)">
+      <input
+        type="search"
+        [(ngModel)]="searchTerm"
+        (ngModelChange)="onFilterChange()"
+        placeholder="Search by employee, leave type, or reason..."
+        aria-label="Search leave requests"
+      >
+
+      <select
+        *ngIf="isAdmin && adminTab === 'all'"
+        [(ngModel)]="selectedEmployeeId"
+        (ngModelChange)="onFilterChange()"
+        aria-label="Filter by employee"
+      >
+        <option value="">All Employees</option>
+        <option *ngFor="let emp of employees" [value]="emp.id">
+          {{ emp.firstName }} {{ emp.lastName }}
+        </option>
+      </select>
+
+      <select
+        *ngIf="!(isAdmin && adminTab === 'queue')"
+        [(ngModel)]="statusFilter"
+        (ngModelChange)="onFilterChange()"
+        aria-label="Filter by status"
+      >
+        <option value="">All Statuses</option>
+        <option value="Pending">Pending</option>
+        <option value="Approved">Approved</option>
+        <option value="Rejected">Rejected</option>
+      </select>
     </div>
 
     <!-- Loading state -->
@@ -39,17 +75,20 @@
     </div>
 
     <!-- Empty State -->
-    <div *ngIf="!isLoading && records.length === 0" class="state-container">
+    <div *ngIf="!isLoading && filteredRecords.length === 0" class="state-container">
       <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted);"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
-      <p>No leave requests found.</p>
-      <a class="btn btn-primary" style="margin-top: 1rem;" routerLink="/leave/new" *ngIf="!isAdmin">Apply for Leave</a>
+      <p>
+        {{ isAdmin && adminTab === 'queue' ? 'No pending leave requests awaiting approval.' : 'No leave requests found.' }}
+      </p>
+      <a class="btn btn-primary" style="margin-top: 1rem;" routerLink="/leave/new" *ngIf="!isAdmin || adminTab === 'mine'">Apply for Leave</a>
     </div>
 
     <!-- Table -->
-    <div class="table-responsive" *ngIf="!isLoading && records.length > 0">
+    <div class="table-responsive" *ngIf="!isLoading && pagedRecords.length > 0">
       <table>
         <thead>
           <tr>
+            <th *ngIf="isAdmin && adminTab !== 'mine'">Employee</th>
             <th>Type</th>
             <th>Duration</th>
             <th>Reason</th>
@@ -58,7 +97,10 @@
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let rec of records">
+          <tr *ngFor="let rec of pagedRecords">
+            <td *ngIf="isAdmin && adminTab !== 'mine'" style="font-weight: 600; color: var(--text-main);">
+              {{ rec.employeeName || 'Employee' }}
+            </td>
             <td style="font-weight: 600; color: var(--text-main);">
               {{ rec.leaveType }}
             </td>
@@ -77,30 +119,47 @@
               </span>
             </td>
             <td style="text-align: right;">
-              <!-- Admin Controls: Approve/Reject -->
-              <div class="action-buttons" *ngIf="isAdmin && rec.status === 'Pending'">
-                <button class="btn btn-success btn-xs" (click)="approveLeave(rec.id)" [disabled]="isActionLoading" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">
-                  Approve
-                </button>
-                <button class="btn btn-danger btn-xs" (click)="rejectLeave(rec.id)" [disabled]="isActionLoading" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">
-                  Reject
-                </button>
-              </div>
+              <div class="action-buttons" *ngIf="rec.status === 'Pending'; else processedLabel">
+                <ng-container *ngIf="isAdmin && adminTab !== 'mine'">
+                  <button class="btn btn-success btn-xs" (click)="approveLeave(rec.id)" [disabled]="isActionLoading" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">
+                    Approve
+                  </button>
+                  <button class="btn btn-danger btn-xs" (click)="rejectLeave(rec.id)" [disabled]="isActionLoading" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">
+                    Reject
+                  </button>
+                </ng-container>
 
-              <!-- Employee Controls: Cancel Request -->
-              <div class="action-buttons" *ngIf="!isAdmin && rec.status === 'Pending'">
-                <button class="btn btn-secondary btn-xs" (click)="deleteLeave(rec.id)" [disabled]="isActionLoading" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">
+                <button *ngIf="canCancel(rec)" class="btn btn-secondary btn-xs" (click)="requestCancelLeave(rec)" [disabled]="isActionLoading" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">
                   Cancel
                 </button>
               </div>
 
-              <span *ngIf="rec.status !== 'Pending'" style="color: var(--text-muted); font-size: 0.85rem;">
-                Processed
-              </span>
+              <ng-template #processedLabel>
+                <span style="color: var(--text-muted); font-size: 0.85rem;">Processed</span>
+              </ng-template>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
+
+    <app-pagination
+      *ngIf="!isLoading"
+      [totalItems]="filteredRecords.length"
+      [currentPage]="currentPage"
+      [pageSize]="pageSize"
+      (pageChange)="currentPage = $event"
+    ></app-pagination>
   </div>
 </div>
+
+<app-confirm-dialog
+  [isOpen]="!!pendingCancelLeave"
+  title="Cancel Leave Request"
+  message="Are you sure you want to cancel this pending leave request?"
+  confirmText="Cancel Request"
+  cancelText="Keep Request"
+  [isProcessing]="isActionLoading"
+  (confirmed)="confirmCancelLeave()"
+  (cancelled)="dismissCancelDialog()"
+></app-confirm-dialog>

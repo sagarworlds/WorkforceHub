@@ -1,29 +1,68 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterLink, Router } from '@angular/router';
 import { EmployeeService, Employee } from '../employee.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { ToastService } from '../../../core/services/toast.service';
+import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
 
 @Component({
   selector: 'app-employee-list',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, ConfirmDialogComponent, PaginationComponent],
   templateUrl: './employee-list.component.html',
   styleUrls: ['./employee-list.component.scss']
 })
 export class EmployeeListComponent implements OnInit {
   private employeeService = inject(EmployeeService);
   private authService = inject(AuthService);
+  private toastService = inject(ToastService);
   private router = inject(Router);
 
   employees: Employee[] = [];
+  searchTerm = '';
+  linkFilter = '';
+  currentPage = 1;
+  readonly pageSize = 10;
+
   isLoading = false;
   errorMessage = '';
   isAdmin = false;
 
+  pendingDeleteEmployee: Employee | null = null;
+  isDeleting = false;
+
   ngOnInit(): void {
     this.isAdmin = this.authService.isAdmin();
     this.loadEmployees();
+  }
+
+  get filteredEmployees(): Employee[] {
+    const query = this.searchTerm.trim().toLowerCase();
+    return this.employees.filter(emp => {
+      const matchesLink =
+        !this.linkFilter ||
+        (this.linkFilter === 'linked' && !!emp.applicationUserId) ||
+        (this.linkFilter === 'unlinked' && !emp.applicationUserId);
+
+      const fullName = `${emp.firstName} ${emp.lastName}`.toLowerCase();
+      const matchesQuery =
+        !query ||
+        fullName.includes(query) ||
+        emp.email.toLowerCase().includes(query) ||
+        emp.departmentName.toLowerCase().includes(query) ||
+        emp.designationName.toLowerCase().includes(query) ||
+        (emp.linkedUserName?.toLowerCase().includes(query) ?? false);
+
+      return matchesLink && matchesQuery;
+    });
+  }
+
+  get pagedEmployees(): Employee[] {
+    const start = (this.currentPage - 1) * this.pageSize;
+    return this.filteredEmployees.slice(start, start + this.pageSize);
   }
 
   loadEmployees(): void {
@@ -36,24 +75,42 @@ export class EmployeeListComponent implements OnInit {
       },
       error: (err) => {
         console.error('Error fetching employees', err);
-        this.errorMessage = 'Failed to load employees. Please try again.';
+        this.errorMessage = err?.error?.detail || 'Failed to load employees. Please try again.';
         this.isLoading = false;
       }
     });
   }
 
-  deleteEmployee(id: string): void {
-    if (confirm('Are you sure you want to delete this employee?')) {
-      this.employeeService.deleteEmployee(id).subscribe({
-        next: () => {
-          this.loadEmployees();
-        },
-        error: (err) => {
-          console.error('Error deleting employee', err);
-          alert('Failed to delete employee. Ensure you have administrator permissions.');
-        }
-      });
-    }
+  onFilterChange(): void {
+    this.currentPage = 1;
+  }
+
+  requestDelete(emp: Employee): void {
+    this.pendingDeleteEmployee = emp;
+  }
+
+  cancelDelete(): void {
+    this.pendingDeleteEmployee = null;
+  }
+
+  confirmDelete(): void {
+    if (!this.pendingDeleteEmployee) return;
+    const emp = this.pendingDeleteEmployee;
+    this.isDeleting = true;
+
+    this.employeeService.deleteEmployee(emp.id).subscribe({
+      next: () => {
+        this.isDeleting = false;
+        this.pendingDeleteEmployee = null;
+        this.toastService.showSuccess(`Removed employee ${emp.firstName} ${emp.lastName}.`);
+        this.loadEmployees();
+      },
+      error: (err) => {
+        this.isDeleting = false;
+        this.pendingDeleteEmployee = null;
+        this.toastService.showError(err?.error?.detail || 'Failed to delete employee.');
+      }
+    });
   }
 
   editEmployee(id: string): void {

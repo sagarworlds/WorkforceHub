@@ -1,39 +1,35 @@
 # Project Roadmap & Status
 
-This document tracks the implementation progress of WorkforceHub.
+This document tracks implementation status across WorkforceHub (EMS).
 
-## 🟢 Completed
-- [x] **Backend: Core Infrastructure**
-    - [x] Project structure (Clean Architecture).
-    - [x] DB Context and Generic Repository.
-    - [x] JWT Authentication and Authorization.
+## Completed
+- [x] **Backend: Core Infrastructure & Security**
+  - [x] Clean Architecture solution (`Domain`, `Application`, `Infrastructure`, `API`, `Tests`).
+  - [x] EF Core SQLite `ApplicationDbContext`, migrations, and `GenericRepository<T>`.
+  - [x] PBKDF2-SHA256 password hashing and JWT authentication (no plaintext passwords or open role escalation).
+  - [x] Role-based (`Admin` / `Employee`) and resource-ownership authorization across all controllers.
+  - [x] Global FluentValidation (`ValidationFilter`), `ProblemDetails` exception handling, and populated `AuditLogs`.
 - [x] **Backend: Feature Modules**
-    - [x] Employee CRUD API.
-    - [x] Department CRUD API.
-    - [x] Designation CRUD API.
-    - [x] Attendance Tracking API.
-    - [x] Leave Request Management API.
-- [x] **Frontend: Basic Setup**
-    - [x] Angular project initialization.
-    - [x] API Service and Auth Service.
-    - [x] Login Page.
-    - [x] Basic Dashboard.
-    - [x] Employee List View.
+  - [x] Consolidated `EmployeesController` (`/api/Employees` + `/me`) with N+1-free lookups and duplicate/FK checks.
+  - [x] `DepartmentsController` & `DesignationsController` with referential delete protection.
+  - [x] `AttendanceController` with single daily check-in enforcement and check-out validation.
+  - [x] `LeaveRequestsController` with overlap checks, server-computed `TotalDays`, and JWT-derived approver ID.
+  - [x] `DashboardController` (`/api/Dashboard/summary`) for live role-specific counts.
+- [x] **Frontend: Layout, Auth, & Feature UIs**
+  - [x] Standalone Angular architecture with `SidebarComponent` and responsive SCSS design system (`styles.scss`).
+  - [x] `LoginComponent`, `RegisterComponent`, `authGuard`, `adminGuard`, JWT expiry check, and `401` interceptor handling.
+  - [x] Live `DashboardComponent` powered by `/api/Dashboard/summary`.
+  - [x] Full Employee, Department, Designation, My Profile, Attendance, and Leave UIs.
+- [x] **Automated Testing**
+  - [x] `EMS.Tests` (`xUnit` unit + `WebApplicationFactory` integration tests).
+  - [x] Frontend `Vitest` specs (`App`, `AuthService`, `authGuard` / `adminGuard`, `DashboardComponent`).
 
-## 🟡 In Progress
-- [ ] **Frontend: Layout & UX**
-    - [ ] Implement Global MainLayout (Sidebar + Header).
-    - [ ] Integrate Tailwind CSS for consistent styling.
-    - [ ] Create shared UI components (Tables, Modals, Forms).
+- [x] **UX & Workflow Enhancements**
+  - [x] Explicit static `EntityMappings` replacing `AutoMapper` (zero security advisories).
+  - [x] Admin User Management (`/users`) and self-service Change Password (`/change-password`).
+  - [x] Login-account link visibility on Employee Directory and company-wide Pending Leave Queue + Admin self-service tabs.
+  - [x] In-app `ToastContainerComponent`, `ConfirmDialogComponent`, and search/filtering + pagination across tables.
 
-## 🔴 Pending (Future Work)
-- [ ] **Frontend: Feature Completion**
-    - [ ] Complete Employee CRUD (Create/Update/Delete).
-    - [ ] Implement Department Management UI.
-    - [ ] Implement Designation Management UI.
-    - [ ] Implement Attendance Management UI.
-    - [ ] Implement Leave Request submission and approval workflow.
-- [ ] **General Polishing**
-    - [ ] Global error handling (Toast notifications).
-    - [ ] Responsive design optimization.
-    - [ ] Full end-to-end testing.
+## Future Enhancements
+- [ ] Server-side cursor/offset pagination for very large datasets.
+- [ ] Refresh token rotation and email-based forgot-password flow.

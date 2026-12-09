@@ -59,7 +59,7 @@
       <div class="form-field">
         <label for="gender">Gender *</label>
         <select id="gender" formControlName="gender" [class.input-error]="isFieldInvalid('gender')">
-          <option value="" disabledSelected>Select Gender</option>
+          <option value="" disabled selected>Select Gender</option>
           <option value="Male">Male</option>
           <option value="Female">Female</option>
           <option value="Other">Other</option>
@@ -85,7 +85,7 @@
       <div class="form-field">
         <label for="departmentId">Department *</label>
         <select id="departmentId" formControlName="departmentId" [class.input-error]="isFieldInvalid('departmentId')">
-          <option value="" disabledSelected>Select Department</option>
+          <option value="" disabled selected>Select Department</option>
           <option *ngFor="let dept of departments" [value]="dept.id">{{ dept.name }}</option>
         </select>
         <div *ngIf="isFieldInvalid('departmentId')" class="error-msg">Select a department.</div>
@@ -95,7 +95,7 @@
       <div class="form-field">
         <label for="designationId">Designation *</label>
         <select id="designationId" formControlName="designationId" [class.input-error]="isFieldInvalid('designationId')">
-          <option value="" disabledSelected>Select Designation</option>
+          <option value="" disabled selected>Select Designation</option>
           <option *ngFor="let desig of designations" [value]="desig.id">{{ desig.name }}</option>
         </select>
         <div *ngIf="isFieldInvalid('designationId')" class="error-msg">Select a designation.</div>

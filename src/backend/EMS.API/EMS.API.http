@@ -1,6 +1,17 @@
 @EMS.API_HostAddress = http://localhost:5281
 
-GET {{EMS.API_HostAddress}}/weatherforecast/
+### Login as Admin
+POST {{EMS.API_HostAddress}}/api/Auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "Admin123!"
+}
+
+### Get Dashboard Summary (requires Bearer token)
+GET {{EMS.API_HostAddress}}/api/Dashboard/summary
+Authorization: Bearer <token>
 Accept: application/json
 
 ###

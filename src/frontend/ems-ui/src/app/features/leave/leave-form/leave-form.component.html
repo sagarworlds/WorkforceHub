@@ -24,7 +24,7 @@
       <div class="form-field full-width" *ngIf="isAdmin">
         <label for="employeeId">Select Employee *</label>
         <select id="employeeId" formControlName="employeeId" [class.input-error]="isFieldInvalid('employeeId')">
-          <option value="" disabledSelected>Choose Employee</option>
+          <option value="" disabled selected>Choose Employee</option>
           <option *ngFor="let emp of employees" [value]="emp.id">{{ emp.firstName }} {{ emp.lastName }}</option>
         </select>
         <div *ngIf="isFieldInvalid('employeeId')" class="error-msg">Please select an employee profile.</div>
@@ -34,7 +34,7 @@
       <div class="form-field full-width">
         <label for="leaveType">Leave Type *</label>
         <select id="leaveType" formControlName="leaveType" [class.input-error]="isFieldInvalid('leaveType')">
-          <option value="" disabledSelected>Choose Leave Type</option>
+          <option value="" disabled selected>Choose Leave Type</option>
           <option value="Casual">Casual Leave</option>
           <option value="Sick">Sick Leave / Medical</option>
           <option value="Earned">Earned / Annual Leave</option>

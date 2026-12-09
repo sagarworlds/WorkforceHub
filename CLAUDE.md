@@ -1,40 +1,32 @@
 # WorkforceHub - Project Guide
 
-WorkforceHub is a full-stack application designed to manage employees, departments, designations, attendance, and leave requests.
+WorkforceHub (EMS) is a full-stack employee management application covering employees, departments, designations, attendance, and leave requests.
 
-## 🛠 Tech Stack
-- **Backend**: .NET 10, Entity Framework Core, SQLite, JWT Authentication.
-- **Frontend**: Angular (Standalone Components), Tailwind CSS (Planned).
-- **Architecture**: Clean Architecture (Domain → Application → Infrastructure → API).
+## Tech Stack
+- **Backend**: .NET 10, Entity Framework Core, SQLite (`EMS.db`), FluentValidation, explicit `EntityMappings`, Serilog, PBKDF2-SHA256 password hashing, JWT Bearer auth.
+- **Frontend**: Angular 21 (Standalone Components), Vanilla SCSS with CSS custom properties (`src/styles.scss`), Vitest.
+- **Architecture**: Clean Architecture (`Domain` → `Application` → `Infrastructure` → `API` + `Tests`).
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Backend
 1. Navigate to `src/backend/EMS.API`
-2. Run: `dotnet run`
-3. The API will be available at the port specified in `launchSettings.json`.
-4. Database: SQLite (`EMS.db`) is automatically created on first run if migrations are applied.
+2. Run `dotnet run` (uses `appsettings.Development.json` in Development; configure `Jwt:Key` >= 32 chars in Production)
+3. Migrations and startup checks run automatically (`EMS.db`). Ports are configured in `launchSettings.json` (`https://localhost:7013`, `http://localhost:5281`).
 
 ### Frontend
 1. Navigate to `src/frontend/ems-ui`
-2. Run: `npm install` (if first time)
-3. Run: `ng serve`
-4. Access via: `http://localhost:4200`
+2. Run `npm install` (first time)
+3. Run `npm start` (`http://localhost:4200`)
 
-## 🏗 Key Patterns
-- **Backend**: 
-    - Uses `IGenericRepository<T>` for data access.
-    - Business logic resides in `Application/Services`.
-    - Request validation via `FluentValidation`.
-    - Data transformation via `AutoMapper`.
+## Testing
+- Backend (`xUnit` unit + integration tests): `dotnet test EMS.slnx`
+- Frontend (`Vitest`): `cd src/frontend/ems-ui; npm test -- --watch=false`
+
+## Key Patterns
+- **Backend**:
+  - Controllers derive from `ApiControllerBase` for ownership validation (`CanAccessEmployeeAsync`) and rely on `ValidationFilter` + `ExceptionHandlingMiddleware`.
+  - Business rules live in `EMS.Application/Services`.
 - **Frontend**:
-    - `ApiService` handles all HTTP calls.
-    - `AuthService` manages JWT tokens in `localStorage`.
-    - Standalone components are used for all features.
-
-## 📁 Project Structure
-- `src/backend/EMS.Domain`: Entities and core domain logic.
-- `src/backend/EMS.Application`: DTOs, Interfaces, and Business Services.
-- `src/backend/EMS.Infrastructure`: Database context and Repository implementations.
-- `src/backend/EMS.API`: Controllers and API configuration.
-- `src/frontend/ems-ui`: Angular application source code.
+  - `ApiService` & `AuthService` handle HTTP communication and JWT lifecycle (`exp` validation + `401` interceptor logout).
+  - Route access uses `authGuard` and `adminGuard`.
