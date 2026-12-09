@@ -18,14 +18,17 @@ namespace EMS.API.Controllers
     {
         private readonly IAttendanceService _attendanceService;
         private readonly IEmployeeService _employeeService;
+        private readonly ISecurityAuditLogger _securityAuditLogger;
 
         public AttendanceController(
             IAttendanceService attendanceService,
             IEmployeeService employeeService,
-            ICurrentUserService currentUser) : base(currentUser)
+            ICurrentUserService currentUser,
+            ISecurityAuditLogger securityAuditLogger) : base(currentUser)
         {
             _attendanceService = attendanceService;
             _employeeService = employeeService;
+            _securityAuditLogger = securityAuditLogger;
         }
 
         [HttpGet("employee/{employeeId:guid}")]
@@ -82,6 +85,13 @@ namespace EMS.API.Controllers
                 a.Status,
                 a.Remarks
             });
+
+            await _securityAuditLogger.LogAsync(
+                "Attendance",
+                "CsvExported",
+                CurrentUser.UserId,
+                employeeId?.ToString(),
+                new { recordCount = records.Count() });
 
             return File(csvBytes, "text/csv", $"attendance-{DateTime.UtcNow:yyyyMMdd}.csv");
         }

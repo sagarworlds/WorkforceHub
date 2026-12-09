@@ -2,14 +2,18 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { App } from './app';
+import { AuthService } from './core/services/auth.service';
 
 describe('App', () => {
+  let authService: AuthService;
+
   beforeEach(async () => {
-    localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [provideRouter([]), provideHttpClient()]
     }).compileComponents();
+    authService = TestBed.inject(AuthService);
+    authService.clearSession();
   });
 
   it('should create the app', () => {
@@ -27,15 +31,13 @@ describe('App', () => {
     expect(compiled.querySelector('app-sidebar')).toBeNull();
   });
 
-  it('should render app shell with sidebar when authenticated with valid token', async () => {
-    const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-    const payload = btoa(JSON.stringify({
-      sub: '00000000-0000-0000-0000-000000000003',
-      unique_name: 'admin',
+  it('should render app shell with sidebar when authenticated session is active', async () => {
+    authService.setSessionForTesting({
+      userId: '00000000-0000-0000-0000-000000000003',
+      userName: 'admin',
       role: 'Admin',
-      exp: Math.floor(Date.now() / 1000) + 3600
-    }));
-    localStorage.setItem('ems_token', `${header}.${payload}.sig`);
+      expiresAtMs: Date.now() + 3600_000
+    });
 
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();

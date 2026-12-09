@@ -3,12 +3,6 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { AuthService } from './auth.service';
 
-function makeJwt(payloadObj: Record<string, unknown>): string {
-  const encode = (obj: Record<string, unknown>) =>
-    btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payloadObj)}.signature`;
-}
-
 describe('AuthService', () => {
   let service: AuthService;
   let httpMock: HttpTestingController;
@@ -27,28 +21,67 @@ describe('AuthService', () => {
     localStorage.clear();
   });
 
-  it('should store token and decode role/userId on login', () => {
-    const futureExp = Math.floor(Date.now() / 1000) + 3600;
-    const token = makeJwt({ sub: 'user-123', unique_name: 'admin', role: 'Admin', exp: futureExp });
+  it('should authenticate via cookie mode without storing tokens in localStorage', () => {
+    const futureIso = new Date(Date.now() + 3600_000).toISOString();
 
     service.login({ username: 'admin', password: 'secret' }).subscribe();
 
-    const req = httpMock.expectOne(r => r.url.endsWith('/api/Auth/login'));
+    const req = httpMock.expectOne(r => r.url.endsWith('/api/Auth/login?useCookie=true'));
     expect(req.request.method).toBe('POST');
-    req.flush({ token, userName: 'admin', role: 'Admin' });
+    expect(req.request.withCredentials).toBe(true);
+    req.flush({
+      token: null,
+      userId: 'user-123',
+      userName: 'admin',
+      role: 'Admin',
+      expiresAt: futureIso
+    });
 
     expect(service.isAuthenticated()).toBe(true);
     expect(service.isAdmin()).toBe(true);
     expect(service.getUserId()).toBe('user-123');
     expect(service.getUserName()).toBe('admin');
+    expect(localStorage.length).toBe(0);
   });
 
-  it('should reject and clear expired tokens', () => {
-    const pastExp = Math.floor(Date.now() / 1000) - 60;
-    const expiredToken = makeJwt({ sub: 'user-123', role: 'Admin', exp: pastExp });
-    localStorage.setItem('ems_token', expiredToken);
+  it('should hydrate session on startup and reject expired sessions', () => {
+    service.initSession().subscribe();
+    const sessionReq = httpMock.expectOne(r => r.url.endsWith('/api/Auth/session'));
+    expect(sessionReq.request.withCredentials).toBe(true);
+    sessionReq.flush({
+      authenticated: true,
+      userId: 'emp-1',
+      userName: 'user1',
+      role: 'Employee'
+    });
+
+    expect(service.isAuthenticated()).toBe(true);
+    expect(service.isAdmin()).toBe(false);
+
+    service.setSessionForTesting({
+      userId: 'emp-1',
+      userName: 'user1',
+      role: 'Employee',
+      expiresAtMs: Date.now() - 60_000
+    });
 
     expect(service.isAuthenticated()).toBe(false);
-    expect(localStorage.getItem('ems_token')).toBeNull();
+    expect(service.getUserName()).toBeNull();
+  });
+
+  it('should clear session and notify backend on logout', () => {
+    service.setSessionForTesting({
+      userId: 'user-123',
+      userName: 'admin',
+      role: 'Admin'
+    });
+
+    service.logout();
+    expect(service.isAuthenticated()).toBe(false);
+
+    const logoutReq = httpMock.expectOne(r => r.url.endsWith('/api/Auth/logout'));
+    expect(logoutReq.request.method).toBe('POST');
+    expect(logoutReq.request.withCredentials).toBe(true);
+    logoutReq.flush(null);
   });
 });

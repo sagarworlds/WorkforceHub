@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { AbstractControl, FormBuilder, FormGroup, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
+import { strongPasswordValidator, STRONG_PASSWORD_HINT } from '../../../core/validators/password.validator';
 
 @Component({
   selector: 'app-register',
@@ -20,6 +21,7 @@ export class RegisterComponent implements OnInit {
   errorMessage = '';
   successMessage = '';
   isLoading = false;
+  readonly passwordHint = STRONG_PASSWORD_HINT;
 
   ngOnInit(): void {
     if (this.authService.isAuthenticated()) {
@@ -31,7 +33,8 @@ export class RegisterComponent implements OnInit {
       fullName: ['', [Validators.required, Validators.maxLength(150)]],
       username: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(100), Validators.pattern(/^[a-zA-Z0-9._-]+$/)]],
       email: ['', [Validators.required, Validators.email, Validators.maxLength(255)]],
-      password: ['', [Validators.required, Validators.minLength(6), Validators.maxLength(200)]],
+      inviteCode: ['', [Validators.maxLength(128)]],
+      password: ['', [Validators.required, strongPasswordValidator()]],
       confirmPassword: ['', [Validators.required]]
     }, { validators: this.passwordMatchValidator });
   }
@@ -52,8 +55,8 @@ export class RegisterComponent implements OnInit {
     this.errorMessage = '';
     this.successMessage = '';
 
-    const { fullName, username, email, password } = this.registerForm.value;
-    this.authService.register({ fullName, username, email, password }).subscribe({
+    const { fullName, username, email, inviteCode, password } = this.registerForm.value;
+    this.authService.register({ fullName, username, email, password, inviteCode: inviteCode?.trim() || undefined }).subscribe({
       next: () => {
         this.isLoading = false;
         this.successMessage = 'Account created successfully! Redirecting to login...';

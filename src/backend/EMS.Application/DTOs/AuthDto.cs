@@ -14,6 +14,7 @@ namespace EMS.Application.DTOs
         public string Email { get; set; } = string.Empty;
         public string Password { get; set; } = string.Empty;
         public string FullName { get; set; } = string.Empty;
+        public string? InviteCode { get; set; }
     }
 
     public class AdminCreateUserDto
@@ -27,9 +28,20 @@ namespace EMS.Application.DTOs
 
     public class AuthResponseDto
     {
-        public string Token { get; set; } = string.Empty;
+        public string? Token { get; set; }
+        public Guid UserId { get; set; }
         public string UserName { get; set; } = string.Empty;
         public string Role { get; set; } = string.Empty;
+        public DateTime ExpiresAt { get; set; }
+        public bool MustChangePassword { get; set; }
+    }
+
+    public class EmployeeInviteDto
+    {
+        public Guid EmployeeId { get; set; }
+        public string EmployeeName { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string InviteCode { get; set; } = string.Empty;
         public DateTime ExpiresAt { get; set; }
     }
 

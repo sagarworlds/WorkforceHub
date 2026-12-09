@@ -1,8 +1,37 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using FluentValidation;
 using EMS.Application.DTOs;
 
 namespace EMS.Application.Validations
 {
+    internal static class PasswordValidationRules
+    {
+        private static readonly HashSet<string> WeakPasswords = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Password1234!",
+            "Admin123456!",
+            "Welcome1234!",
+            "Qwerty12345!"
+        };
+
+        public static IRuleBuilderOptions<T, string> ApplyStrongPasswordRules<T>(
+            this IRuleBuilder<T, string> ruleBuilder,
+            string fieldLabel = "Password")
+        {
+            return ruleBuilder
+                .NotEmpty()
+                .MinimumLength(12)
+                .MaximumLength(200)
+                .Matches("[A-Z]").WithMessage($"{fieldLabel} must contain at least one uppercase letter.")
+                .Matches("[a-z]").WithMessage($"{fieldLabel} must contain at least one lowercase letter.")
+                .Matches("[0-9]").WithMessage($"{fieldLabel} must contain at least one digit.")
+                .Matches("[^a-zA-Z0-9]").WithMessage($"{fieldLabel} must contain at least one special character.")
+                .Must(p => !WeakPasswords.Contains(p)).WithMessage($"{fieldLabel} is too common; choose a stronger password.");
+        }
+    }
+
     public class LoginDtoValidator : AbstractValidator<LoginDto>
     {
         public LoginDtoValidator()
@@ -29,13 +58,14 @@ namespace EMS.Application.Validations
                 .MaximumLength(255);
 
             RuleFor(x => x.Password)
-                .NotEmpty()
-                .MinimumLength(6)
-                .MaximumLength(200);
+                .ApplyStrongPasswordRules("Password");
 
             RuleFor(x => x.FullName)
                 .NotEmpty()
                 .MaximumLength(150);
+
+            RuleFor(x => x.InviteCode)
+                .MaximumLength(128);
         }
     }
 
@@ -58,9 +88,7 @@ namespace EMS.Application.Validations
                 .MaximumLength(255);
 
             RuleFor(x => x.Password)
-                .NotEmpty()
-                .MinimumLength(6)
-                .MaximumLength(200);
+                .ApplyStrongPasswordRules("Password");
 
             RuleFor(x => x.FullName)
                 .NotEmpty()
@@ -82,9 +110,7 @@ namespace EMS.Application.Validations
                 .MaximumLength(200);
 
             RuleFor(x => x.NewPassword)
-                .NotEmpty()
-                .MinimumLength(6)
-                .MaximumLength(200)
+                .ApplyStrongPasswordRules("New password")
                 .NotEqual(x => x.CurrentPassword)
                 .WithMessage("New password must be different from your current password.");
         }

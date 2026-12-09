@@ -120,6 +120,9 @@ namespace EMS.Application.Services
             if (employee == null)
                 throw new NotFoundException($"Employee '{dto.EmployeeId}' not found.");
 
+            if (!employee.IsActive || !string.Equals(employee.Status, "Active", StringComparison.OrdinalIgnoreCase))
+                throw new ForbiddenAccessException("Inactive employees cannot apply for leave.");
+
             var startDate = dto.StartDate.Date;
             var endDate = dto.EndDate.Date;
             if (endDate < startDate)

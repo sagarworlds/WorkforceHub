@@ -31,9 +31,9 @@ export class LoginComponent implements OnInit {
     this.errorMessage = '';
 
     this.authService.login(this.credentials).subscribe({
-      next: () => {
+      next: (res) => {
         this.isLoading = false;
-        this.router.navigate(['/dashboard']);
+        this.router.navigate([res.mustChangePassword ? '/change-password' : '/dashboard']);
       },
       error: (err) => {
         this.isLoading = false;

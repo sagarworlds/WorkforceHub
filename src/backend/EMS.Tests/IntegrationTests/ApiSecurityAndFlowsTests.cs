@@ -373,6 +373,349 @@ namespace EMS.Tests.IntegrationTests
             Assert.Contains(logs!, l => l.UserName == "admin" && l.RecordId == emp.Id.ToString());
         }
 
+        [Fact]
+        public async Task PublicRegistration_RequiresInviteCodeToClaimEmployee_AndPreventsPreHijacking()
+        {
+            var adminToken = await LoginAsync("admin", "Admin123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+            var deptResp = await _client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto { Name = "SecurityOps" });
+            var dept = await deptResp.Content.ReadFromJsonAsync<DepartmentDto>();
+            var desigResp = await _client.PostAsJsonAsync("/api/Designations", new CreateDesignationDto { Name = "Analyst" });
+            var desig = await desigResp.Content.ReadFromJsonAsync<DesignationDto>();
+
+            // 1. Pre-hijack prevention: outsider registers an unverified email BEFORE HR creates Employee
+            var preRegResp = await _client.PostAsJsonAsync("/api/Auth/register", new RegisterDto
+            {
+                Username = "outsider_pre",
+                Email = "future.hire@ems.com",
+                Password = "StrongPass123!",
+                FullName = "Outsider Pre"
+            });
+            Assert.Equal(HttpStatusCode.OK, preRegResp.StatusCode);
+
+            var futureEmpResp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Future",
+                LastName = "Hire",
+                Email = "future.hire@ems.com",
+                Phone = "555-0201",
+                DateOfBirth = new DateTime(1993, 3, 3),
+                Gender = "Female",
+                DateOfJoining = new DateTime(2025, 1, 1),
+                DepartmentId = dept!.Id,
+                DesignationId = desig!.Id,
+                Salary = 8000
+            });
+            futureEmpResp.EnsureSuccessStatusCode();
+            var futureEmp = await futureEmpResp.Content.ReadFromJsonAsync<EmployeeDto>();
+            Assert.Null(futureEmp!.ApplicationUserId);
+
+            // 2. Uninvited self-registration matching an existing Employee fails with 403 Forbidden
+            var targetEmpResp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Invited",
+                LastName = "Staff",
+                Email = "invited.staff@ems.com",
+                Phone = "555-0202",
+                DateOfBirth = new DateTime(1994, 4, 4),
+                Gender = "Male",
+                DateOfJoining = new DateTime(2025, 2, 1),
+                DepartmentId = dept.Id,
+                DesignationId = desig.Id,
+                Salary = 8500
+            });
+            targetEmpResp.EnsureSuccessStatusCode();
+            var targetEmp = await targetEmpResp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            var noInviteReg = await _client.PostAsJsonAsync("/api/Auth/register", new RegisterDto
+            {
+                Username = "attacker_claim",
+                Email = "invited.staff@ems.com",
+                Password = "StrongPass123!",
+                FullName = "Fake Claim"
+            });
+            Assert.Equal(HttpStatusCode.Forbidden, noInviteReg.StatusCode);
+
+            var badInviteReg = await _client.PostAsJsonAsync("/api/Auth/register", new RegisterDto
+            {
+                Username = "attacker_claim",
+                Email = "invited.staff@ems.com",
+                Password = "StrongPass123!",
+                FullName = "Fake Claim",
+                InviteCode = "WRONG-CODE"
+            });
+            Assert.Equal(HttpStatusCode.Forbidden, badInviteReg.StatusCode);
+
+            // 3. Admin issues single-use invite -> genuine hire registers & links profile
+            var inviteResp = await _client.PostAsync($"/api/Employees/{targetEmp!.Id}/invite", null);
+            inviteResp.EnsureSuccessStatusCode();
+            var invite = await inviteResp.Content.ReadFromJsonAsync<EmployeeInviteDto>();
+            Assert.False(string.IsNullOrWhiteSpace(invite!.InviteCode));
+
+            var validReg = await _client.PostAsJsonAsync("/api/Auth/register", new RegisterDto
+            {
+                Username = "invitedstaff",
+                Email = "invited.staff@ems.com",
+                Password = "StrongPass123!",
+                FullName = "Invited Staff",
+                InviteCode = invite.InviteCode
+            });
+            Assert.Equal(HttpStatusCode.OK, validReg.StatusCode);
+
+            var staffToken = await LoginAsync("invitedstaff", "StrongPass123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", staffToken);
+            var meResp = await _client.GetAsync("/api/Employees/me");
+            meResp.EnsureSuccessStatusCode();
+            var me = await meResp.Content.ReadFromJsonAsync<EmployeeDto>();
+            Assert.Equal(targetEmp.Id, me!.Id);
+        }
+
+        [Fact]
+        public async Task PasswordPolicy_AccountLockout_And_RateLimiting_AreEnforced()
+        {
+            // 1. Weak password rejected by strong password validation
+            var weakReg = await _client.PostAsJsonAsync("/api/Auth/register", new RegisterDto
+            {
+                Username = "weakuser",
+                Email = "weakuser@ems.com",
+                Password = "short",
+                FullName = "Weak Password User"
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, weakReg.StatusCode);
+
+            // 2. 5 failed login attempts lock the account even against the real password
+            for (var i = 0; i < 5; i++)
+            {
+                var failResp = await _client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+                {
+                    Username = "user2",
+                    Password = "WrongPassword!"
+                });
+                Assert.Equal(HttpStatusCode.Unauthorized, failResp.StatusCode);
+            }
+
+            var lockedResp = await _client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            {
+                Username = "user2",
+                Password = "User123!"
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, lockedResp.StatusCode);
+
+            // Admin unlock via status endpoint restores login
+            var adminToken = await LoginAsync("admin", "Admin123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+            var unlockResp = await _client.PutAsJsonAsync(
+                "/api/Auth/users/00000000-0000-0000-0000-000000000005/status",
+                new UpdateUserStatusDto { IsActive = true });
+            Assert.Equal(HttpStatusCode.NoContent, unlockResp.StatusCode);
+
+            var unlockedToken = await LoginAsync("user2", "User123!");
+            Assert.False(string.IsNullOrWhiteSpace(unlockedToken));
+
+            // 3. Auth rate limiter returns 429 TooManyRequests after permit limit
+            using var limitedFactory = _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureAppConfiguration((_, cfg) =>
+                {
+                    cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["RateLimiting:AuthPermitLimit"] = "3"
+                    });
+                });
+            });
+            using var limitedClient = limitedFactory.CreateClient();
+
+            for (var i = 0; i < 3; i++)
+            {
+                var r = await limitedClient.PostAsJsonAsync("/api/Auth/login", new LoginDto
+                {
+                    Username = "nonexistent",
+                    Password = "WrongPassword!"
+                });
+                Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
+            }
+
+            var throttled = await limitedClient.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            {
+                Username = "nonexistent",
+                Password = "WrongPassword!"
+            });
+            Assert.Equal(HttpStatusCode.TooManyRequests, throttled.StatusCode);
+        }
+
+        [Fact]
+        public async Task TokenRevocation_SecurityHeaders_InactiveEmployeeBlock_And_AuditSanitization_Work()
+        {
+            var adminToken = await LoginAsync("admin", "Admin123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+            // 1. Verify security headers on API responses
+            var headerResp = await _client.GetAsync("/api/Departments");
+            headerResp.EnsureSuccessStatusCode();
+            Assert.Equal("nosniff", string.Join(",", headerResp.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Equal("DENY", string.Join(",", headerResp.Headers.GetValues("X-Frame-Options")));
+            Assert.True(headerResp.Headers.Contains("Content-Security-Policy"));
+            Assert.True(headerResp.Headers.Contains("Referrer-Policy"));
+
+            // 2. Verify Salary is masked in AuditLogs and security events are recorded
+            var deptResp = await _client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto { Name = "AuditDept" });
+            var dept = await deptResp.Content.ReadFromJsonAsync<DepartmentDto>();
+            var desigResp = await _client.PostAsJsonAsync("/api/Designations", new CreateDesignationDto { Name = "AuditRole" });
+            var desig = await desigResp.Content.ReadFromJsonAsync<DesignationDto>();
+
+            var empResp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Salary",
+                LastName = "Masked",
+                Email = "user1@ems.com",
+                Phone = "555-9999",
+                DateOfBirth = new DateTime(1990, 1, 1),
+                Gender = "Male",
+                DateOfJoining = new DateTime(2025, 1, 1),
+                DepartmentId = dept!.Id,
+                DesignationId = desig!.Id,
+                Salary = 98765
+            });
+            empResp.EnsureSuccessStatusCode();
+            var emp = await empResp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            var empAuditLogs = await _client.GetFromJsonAsync<List<AuditLogDto>>("/api/AuditLogs?tableName=Employee&action=Added");
+            Assert.NotNull(empAuditLogs);
+            var addedEmpLog = empAuditLogs!.Find(l => l.RecordId == emp!.Id.ToString());
+            Assert.NotNull(addedEmpLog);
+            Assert.DoesNotContain("98765", addedEmpLog!.NewValue ?? string.Empty);
+            Assert.Contains("[REDACTED]", addedEmpLog.NewValue ?? string.Empty);
+
+            // 3. Deactivated Employee cannot record attendance or apply for leave
+            var updateEmpResp = await _client.PutAsJsonAsync($"/api/Employees/{emp!.Id}", new UpdateEmployeeDto
+            {
+                FirstName = emp.FirstName,
+                LastName = emp.LastName,
+                Email = emp.Email,
+                Phone = emp.Phone,
+                DateOfBirth = emp.DateOfBirth,
+                Gender = emp.Gender,
+                DateOfJoining = emp.DateOfJoining,
+                DepartmentId = emp.DepartmentId,
+                DesignationId = emp.DesignationId,
+                Salary = emp.Salary,
+                Address = emp.Address,
+                Status = "Inactive",
+                IsActive = false
+            });
+            Assert.Equal(HttpStatusCode.NoContent, updateEmpResp.StatusCode);
+
+            var user1Token = await LoginAsync("user1", "User123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", user1Token);
+
+            var attBlocked = await _client.PostAsJsonAsync("/api/Attendance", new CreateAttendanceDto { EmployeeId = emp.Id });
+            Assert.Equal(HttpStatusCode.Forbidden, attBlocked.StatusCode);
+
+            var leaveBlocked = await _client.PostAsJsonAsync("/api/LeaveRequests", new CreateLeaveRequestDto
+            {
+                EmployeeId = emp.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(2027, 4, 1),
+                EndDate = new DateTime(2027, 4, 2),
+                TotalDays = 2,
+                Reason = "Blocked test"
+            });
+            Assert.Equal(HttpStatusCode.Forbidden, leaveBlocked.StatusCode);
+
+            // 4. Changing password immediately revokes previous JWT
+            var changeResp = await _client.PostAsJsonAsync("/api/Auth/change-password", new ChangePasswordDto
+            {
+                CurrentPassword = "User123!",
+                NewPassword = "RotatedUserPass1!"
+            });
+            changeResp.EnsureSuccessStatusCode();
+
+            var staleAfterPwChange = await _client.GetAsync("/api/Employees/me");
+            Assert.Equal(HttpStatusCode.Unauthorized, staleAfterPwChange.StatusCode);
+
+            // 5. Deactivating user immediately revokes active JWT
+            var user1NewToken = await LoginAsync("user1", "RotatedUserPass1!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+            var disableResp = await _client.PutAsJsonAsync(
+                "/api/Auth/users/00000000-0000-0000-0000-000000000004/status",
+                new UpdateUserStatusDto { IsActive = false });
+            Assert.Equal(HttpStatusCode.NoContent, disableResp.StatusCode);
+
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", user1NewToken);
+            var staleAfterDisable = await _client.GetAsync("/api/Dashboard/summary");
+            Assert.Equal(HttpStatusCode.Unauthorized, staleAfterDisable.StatusCode);
+        }
+
+        [Fact]
+        public async Task CookieAuth_EnforcesHttpOnlyCookies_CsrfValidation_AndLogoutRevocation()
+        {
+            using var cookieClient = _factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+
+            var loginResp = await cookieClient.PostAsJsonAsync("/api/Auth/login?useCookie=true", new LoginDto
+            {
+                Username = "admin",
+                Password = "Admin123!"
+            });
+            loginResp.EnsureSuccessStatusCode();
+
+            var auth = await loginResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+            Assert.NotNull(auth);
+            Assert.Null(auth!.Token); // JWT must not be exposed in JSON body in cookie mode
+
+            var setCookies = loginResp.Headers.GetValues("Set-Cookie").ToList();
+            var authSetCookie = setCookies.First(c => c.StartsWith("ems_token=", StringComparison.Ordinal));
+            var xsrfSetCookie = setCookies.First(c => c.StartsWith("XSRF-TOKEN=", StringComparison.Ordinal));
+            Assert.Contains("httponly", authSetCookie, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("samesite=strict", authSetCookie, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("httponly", xsrfSetCookie, StringComparison.OrdinalIgnoreCase);
+
+            var authCookiePair = authSetCookie.Split(';')[0];
+            var xsrfCookiePair = xsrfSetCookie.Split(';')[0];
+            var xsrfValue = xsrfCookiePair[(xsrfCookiePair.IndexOf('=') + 1)..];
+            var cookieHeader = $"{authCookiePair}; {xsrfCookiePair}";
+
+            // GET /api/Auth/session succeeds with HttpOnly cookie
+            var sessionReq = new HttpRequestMessage(HttpMethod.Get, "/api/Auth/session");
+            sessionReq.Headers.Add("Cookie", cookieHeader);
+            var sessionResp = await cookieClient.SendAsync(sessionReq);
+            sessionResp.EnsureSuccessStatusCode();
+            var sessionJson = await sessionResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(sessionJson.GetProperty("authenticated").GetBoolean());
+            Assert.Equal("admin", sessionJson.GetProperty("userName").GetString());
+
+            // Unsafe POST without X-XSRF-TOKEN header must fail 403 Forbidden
+            var missingCsrfReq = new HttpRequestMessage(HttpMethod.Post, "/api/Departments")
+            {
+                Content = JsonContent.Create(new CreateDepartmentDto { Name = "NoCsrfDept" })
+            };
+            missingCsrfReq.Headers.Add("Cookie", cookieHeader);
+            var missingCsrfResp = await cookieClient.SendAsync(missingCsrfReq);
+            Assert.Equal(HttpStatusCode.Forbidden, missingCsrfResp.StatusCode);
+
+            // Unsafe POST with matching X-XSRF-TOKEN succeeds
+            var validCsrfReq = new HttpRequestMessage(HttpMethod.Post, "/api/Departments")
+            {
+                Content = JsonContent.Create(new CreateDepartmentDto { Name = "CsrfOkDept" })
+            };
+            validCsrfReq.Headers.Add("Cookie", cookieHeader);
+            validCsrfReq.Headers.Add("X-XSRF-TOKEN", xsrfValue);
+            var validCsrfResp = await cookieClient.SendAsync(validCsrfReq);
+            Assert.Equal(HttpStatusCode.Created, validCsrfResp.StatusCode);
+
+            // Logout clears cookies and revokes cookie token on server
+            var logoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/Auth/logout");
+            logoutReq.Headers.Add("Cookie", cookieHeader);
+            logoutReq.Headers.Add("X-XSRF-TOKEN", xsrfValue);
+            var logoutResp = await cookieClient.SendAsync(logoutReq);
+            Assert.Equal(HttpStatusCode.NoContent, logoutResp.StatusCode);
+
+            var reuseReq = new HttpRequestMessage(HttpMethod.Get, "/api/Departments");
+            reuseReq.Headers.Add("Cookie", cookieHeader);
+            var reuseResp = await cookieClient.SendAsync(reuseReq);
+            Assert.Equal(HttpStatusCode.Unauthorized, reuseResp.StatusCode);
+        }
+
         private async Task<string> LoginAsync(string username, string password)
         {
             var resp = await _client.PostAsJsonAsync("/api/Auth/login", new LoginDto
@@ -382,7 +725,7 @@ namespace EMS.Tests.IntegrationTests
             });
             resp.EnsureSuccessStatusCode();
             var auth = await resp.Content.ReadFromJsonAsync<AuthResponseDto>();
-            return auth!.Token;
+            return auth!.Token ?? string.Empty;
         }
 
         public void Dispose()

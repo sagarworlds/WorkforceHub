@@ -13,16 +13,16 @@ describe('Route Guards', () => {
   const dummyState = {} as RouterStateSnapshot;
 
   beforeEach(() => {
-    localStorage.clear();
     TestBed.configureTestingModule({
       providers: [provideRouter([]), provideHttpClient()]
     });
     router = TestBed.inject(Router);
     authService = TestBed.inject(AuthService);
+    authService.clearSession();
   });
 
   afterEach(() => {
-    localStorage.clear();
+    authService.clearSession();
   });
 
   it('authGuard redirects unauthenticated users to /login', () => {
@@ -32,13 +32,12 @@ describe('Route Guards', () => {
   });
 
   it('adminGuard redirects authenticated Employee users to /dashboard', () => {
-    const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-    const payload = btoa(JSON.stringify({
-      sub: 'user-1',
+    authService.setSessionForTesting({
+      userId: 'user-1',
+      userName: 'user1',
       role: 'Employee',
-      exp: Math.floor(Date.now() / 1000) + 3600
-    }));
-    localStorage.setItem('ems_token', `${header}.${payload}.sig`);
+      expiresAtMs: Date.now() + 3600_000
+    });
 
     expect(authService.isAuthenticated()).toBe(true);
     expect(authService.isAdmin()).toBe(false);
@@ -49,13 +48,12 @@ describe('Route Guards', () => {
   });
 
   it('adminGuard allows Admin users', () => {
-    const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-    const payload = btoa(JSON.stringify({
-      sub: 'admin-1',
+    authService.setSessionForTesting({
+      userId: 'admin-1',
+      userName: 'admin',
       role: 'Admin',
-      exp: Math.floor(Date.now() / 1000) + 3600
-    }));
-    localStorage.setItem('ems_token', `${header}.${payload}.sig`);
+      expiresAtMs: Date.now() + 3600_000
+    });
 
     const result = TestBed.runInInjectionContext(() => adminGuard(dummyRoute, dummyState));
     expect(result).toBe(true);

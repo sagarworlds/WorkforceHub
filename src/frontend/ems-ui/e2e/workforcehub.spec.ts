@@ -51,7 +51,14 @@ test.describe('WorkforceHub E2E', () => {
     await expect(page.locator('table')).toContainText('E2E Worker');
     await expect(page.locator('table')).toContainText('Unlinked');
 
-    // 5. Log out & self-register with matching email to trigger auto-linking
+    // Generate single-use invitation code as Admin before employee self-registers
+    const workerRow = page.locator('tr', { hasText: 'E2E Worker' });
+    await workerRow.locator('button:has-text("Invite")').click();
+    const inviteCode = (await page.locator('[data-testid="invite-code-value"]').innerText()).trim();
+    expect(inviteCode.length).toBeGreaterThan(10);
+    await page.click('button:has-text("Done")');
+
+    // 5. Log out & self-register with invite code + matching email to link profile
     await page.click('button.logout-btn');
     await expect(page).toHaveURL(/\/login/);
     await page.click('a:has-text("Create an account")');
@@ -60,6 +67,7 @@ test.describe('WorkforceHub E2E', () => {
     await page.fill('#fullName', 'E2E Worker');
     await page.fill('#username', 'e2eworker');
     await page.fill('#email', 'e2e.worker@ems.com');
+    await page.fill('#inviteCode', inviteCode);
     await page.fill('#password', 'WorkerPass123!');
     await page.fill('#confirmPassword', 'WorkerPass123!');
     await page.click('button[type="submit"]');

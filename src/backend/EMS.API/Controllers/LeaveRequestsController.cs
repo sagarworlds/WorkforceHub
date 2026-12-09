@@ -18,14 +18,17 @@ namespace EMS.API.Controllers
     {
         private readonly ILeaveService _leaveService;
         private readonly IEmployeeService _employeeService;
+        private readonly ISecurityAuditLogger _securityAuditLogger;
 
         public LeaveRequestsController(
             ILeaveService leaveService,
             IEmployeeService employeeService,
-            ICurrentUserService currentUser) : base(currentUser)
+            ICurrentUserService currentUser,
+            ISecurityAuditLogger securityAuditLogger) : base(currentUser)
         {
             _leaveService = leaveService;
             _employeeService = employeeService;
+            _securityAuditLogger = securityAuditLogger;
         }
 
         [HttpGet]
@@ -117,6 +120,13 @@ namespace EMS.API.Controllers
                 l.Reason,
                 l.ApprovalDate?.ToString("yyyy-MM-dd HH:mm")
             });
+
+            await _securityAuditLogger.LogAsync(
+                "LeaveRequest",
+                "CsvExported",
+                CurrentUser.UserId,
+                employeeId?.ToString(),
+                new { recordCount = leaves.Count(), status });
 
             return File(csvBytes, "text/csv", $"leave-requests-{DateTime.UtcNow:yyyyMMdd}.csv");
         }

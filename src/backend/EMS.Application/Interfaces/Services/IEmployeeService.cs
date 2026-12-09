@@ -11,6 +11,7 @@ namespace EMS.Application.Interfaces.Services
         Task<EmployeeDto?> GetByIdAsync(Guid id);
         Task<EmployeeDto?> GetByUserIdAsync(Guid userId);
         Task<EmployeeDto> CreateAsync(CreateEmployeeDto dto);
+        Task<EmployeeInviteDto> GenerateInviteAsync(Guid employeeId);
         Task<bool> UpdateAsync(Guid id, UpdateEmployeeDto dto);
         Task<bool> DeleteAsync(Guid id);
     }

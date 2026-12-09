@@ -36,7 +36,9 @@ namespace EMS.Application.Helpers
                 return string.Empty;
 
             var sanitized = value;
-            if (sanitized[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+            var trimmedStart = sanitized.TrimStart();
+            if (sanitized[0] is '=' or '+' or '-' or '@' or '\t' or '\r' ||
+                (trimmedStart.Length > 0 && trimmedStart[0] is '=' or '+' or '-' or '@' or ';'))
             {
                 sanitized = "'" + sanitized;
             }

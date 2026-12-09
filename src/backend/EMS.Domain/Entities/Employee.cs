@@ -15,6 +15,8 @@ namespace EMS.Domain.Entities
         public Guid DepartmentId { get; set; }
         public Guid DesignationId { get; set; }
         public Guid? ApplicationUserId { get; set; }
+        public string? InviteTokenHash { get; set; }
+        public DateTime? InviteTokenExpiresAt { get; set; }
         public decimal Salary { get; set; }
         public string? Address { get; set; }
         public string Status { get; set; } = "Active"; // Active, Inactive, Terminated

@@ -58,6 +58,7 @@ namespace EMS.Infrastructure.Persistence
                 entity.Property(e => e.Email).IsRequired().HasMaxLength(255);
                 entity.Property(e => e.Phone).HasMaxLength(20);
                 entity.Property(e => e.Status).HasMaxLength(50);
+                entity.Property(e => e.InviteTokenHash).HasMaxLength(128);
 
                 entity.HasOne(e => e.Department)
                       .WithMany(d => d.Employees)
@@ -106,42 +107,6 @@ namespace EMS.Infrastructure.Persistence
                       .WithMany(r => r.Users)
                       .HasForeignKey(u => u.RoleId);
             });
-
-            modelBuilder.Entity<ApplicationUser>().HasData(
-                new ApplicationUser
-                {
-                    Id = Guid.Parse("00000000-0000-0000-0000-000000000003"),
-                    UserName = "admin",
-                    Email = "admin@ems.com",
-                    PasswordHash = "PBKDF2$SHA256$100000$RU1TX0FkbWluX1NhbHQwMQ==$H5cJGi+HUir1BJGN7aC1bPaNXygDeLl5M1q/7dJRDMo=",
-                    FullName = "System Administrator",
-                    RoleId = Guid.Parse("00000000-0000-0000-0000-000000000001"),
-                    IsActive = true,
-                    CreatedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
-                },
-                new ApplicationUser
-                {
-                    Id = Guid.Parse("00000000-0000-0000-0000-000000000004"),
-                    UserName = "user1",
-                    Email = "user1@ems.com",
-                    PasswordHash = "PBKDF2$SHA256$100000$RU1TX1VzZXIxX1NhbHQwMg==$aIJVVzgZt10TwlaQgg7NgYoRUiS2e3eCKazbIkmOUoE=",
-                    FullName = "John Doe",
-                    RoleId = Guid.Parse("00000000-0000-0000-0000-000000000002"),
-                    IsActive = true,
-                    CreatedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
-                },
-                new ApplicationUser
-                {
-                    Id = Guid.Parse("00000000-0000-0000-0000-000000000005"),
-                    UserName = "user2",
-                    Email = "user2@ems.com",
-                    PasswordHash = "PBKDF2$SHA256$100000$RU1TX1VzZXIyX1NhbHQwMw==$cAPp8bXgGHTE8hMqBqd9GiRqI7wYguY52kx+VvV6zWQ=",
-                    FullName = "Jane Smith",
-                    RoleId = Guid.Parse("00000000-0000-0000-0000-000000000002"),
-                    IsActive = true,
-                    CreatedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
-                }
-            );
 
             // AuditLog
             modelBuilder.Entity<AuditLog>(entity =>
@@ -220,7 +185,9 @@ namespace EMS.Infrastructure.Persistence
                 if (modifiedOnly && !prop.IsModified) continue;
 
                 var name = prop.Metadata.Name;
-                if (string.Equals(name, "PasswordHash", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(name, "PasswordHash", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "InviteTokenHash", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "Salary", StringComparison.OrdinalIgnoreCase))
                 {
                     dict[name] = "[REDACTED]";
                     continue;

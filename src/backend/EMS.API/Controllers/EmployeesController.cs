@@ -15,11 +15,16 @@ namespace EMS.API.Controllers
     public class EmployeesController : ApiControllerBase
     {
         private readonly IEmployeeService _employeeService;
+        private readonly ISecurityAuditLogger _securityAuditLogger;
 
-        public EmployeesController(IEmployeeService employeeService, ICurrentUserService currentUser)
+        public EmployeesController(
+            IEmployeeService employeeService,
+            ICurrentUserService currentUser,
+            ISecurityAuditLogger securityAuditLogger)
             : base(currentUser)
         {
             _employeeService = employeeService;
+            _securityAuditLogger = securityAuditLogger;
         }
 
         [HttpGet]
@@ -66,6 +71,20 @@ namespace EMS.API.Controllers
         {
             var employee = await _employeeService.CreateAsync(dto);
             return CreatedAtAction(nameof(GetById), new { id = employee.Id }, employee);
+        }
+
+        [HttpPost("{id:guid}/invite")]
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<EmployeeInviteDto>> GenerateInvite(Guid id)
+        {
+            var invite = await _employeeService.GenerateInviteAsync(id);
+            await _securityAuditLogger.LogAsync(
+                "Employee",
+                "InviteGenerated",
+                CurrentUser.UserId,
+                id.ToString(),
+                new { email = invite.Email });
+            return Ok(invite);
         }
 
         [HttpPut("{id:guid}")]

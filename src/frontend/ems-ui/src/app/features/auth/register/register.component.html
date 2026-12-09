@@ -21,9 +21,14 @@
       </div>
 
       <div class="form-group">
+        <label for="inviteCode">Invitation Code (if pre-registered by HR)</label>
+        <input id="inviteCode" type="text" formControlName="inviteCode" placeholder="Optional single-use invite code" autocomplete="off">
+      </div>
+
+      <div class="form-group">
         <label for="password">Password</label>
         <input id="password" type="password" formControlName="password" [class.input-error]="isFieldInvalid('password')" autocomplete="new-password">
-        <div *ngIf="isFieldInvalid('password')" class="error-msg">Password must be at least 6 characters.</div>
+        <div *ngIf="isFieldInvalid('password')" class="error-msg">{{ passwordHint }}</div>
       </div>
 
       <div class="form-group">

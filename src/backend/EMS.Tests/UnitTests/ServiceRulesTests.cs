@@ -10,6 +10,8 @@ using EMS.Infrastructure.Persistence;
 using EMS.Infrastructure.Repositories;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace EMS.Tests.UnitTests
@@ -30,6 +32,34 @@ namespace EMS.Tests.UnitTests
 
             _context = new ApplicationDbContext(options);
             _context.Database.EnsureCreated();
+
+            // Seed test users explicitly since demo users are no longer hardcoded in HasData
+            _context.Users.AddRange(
+                new ApplicationUser
+                {
+                    Id = Guid.Parse("00000000-0000-0000-0000-000000000003"),
+                    UserName = "admin",
+                    Email = "admin@ems.com",
+                    PasswordHash = "hash",
+                    FullName = "System Administrator",
+                    RoleId = Guid.Parse("00000000-0000-0000-0000-000000000001"),
+                    IsActive = true,
+                    IsEmailVerified = true,
+                    CreatedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+                },
+                new ApplicationUser
+                {
+                    Id = Guid.Parse("00000000-0000-0000-0000-000000000004"),
+                    UserName = "user1",
+                    Email = "user1@ems.com",
+                    PasswordHash = "hash",
+                    FullName = "John Doe",
+                    RoleId = Guid.Parse("00000000-0000-0000-0000-000000000002"),
+                    IsActive = true,
+                    IsEmailVerified = true,
+                    CreatedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+                });
+            _context.SaveChanges();
         }
 
         [Fact]
@@ -267,9 +297,45 @@ namespace EMS.Tests.UnitTests
             Assert.NotEmpty(empLogs);
             Assert.All(empLogs, l => Assert.Equal("Employee", l.TableName));
 
-            // CSV formula injection defense & RFC 4180 quoting
+            // CSV formula injection defense (including leading whitespace) & RFC 4180 quoting
             Assert.Equal("'=cmd()", CsvExporter.EscapeCell("=cmd()"));
+            Assert.Equal("\"' =HYPERLINK(\"\"http://example.com\"\")\"", CsvExporter.EscapeCell(" =HYPERLINK(\"http://example.com\")"));
+            Assert.Equal("' =1+1", CsvExporter.EscapeCell(" =1+1"));
+            Assert.Equal("'\t+cmd()", CsvExporter.EscapeCell("\t+cmd()"));
             Assert.Equal("\"hello, \"\"world\"\"\"", CsvExporter.EscapeCell("hello, \"world\""));
+        }
+
+        [Fact]
+        public async Task DatabaseInitializer_DoesNotSeedDemoPasswordsInProduction()
+        {
+            await using var conn = new SqliteConnection("DataSource=:memory:");
+            await conn.OpenAsync();
+            var opts = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(conn).Options;
+            await using var ctx = new ApplicationDbContext(opts);
+
+            var services = new ServiceCollection();
+            services.AddSingleton(ctx);
+            services.AddSingleton<EMS.Application.Interfaces.IPasswordHasher, EMS.Infrastructure.Security.Pbkdf2PasswordHasher>();
+            var sp = services.BuildServiceProvider();
+
+            var emptyConfig = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+            await DatabaseInitializer.InitializeAsync(sp, isDevelopment: false, configuration: emptyConfig);
+            Assert.False(await ctx.Users.AnyAsync());
+
+            var prodConfig = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>
+                {
+                    ["BootstrapAdmin:Username"] = "rootadmin",
+                    ["BootstrapAdmin:Email"] = "rootadmin@ems.com",
+                    ["BootstrapAdmin:Password"] = "ProdBootstrap#2026!"
+                })
+                .Build();
+
+            await DatabaseInitializer.InitializeAsync(sp, isDevelopment: false, configuration: prodConfig);
+            var rootAdmin = await ctx.Users.FirstOrDefaultAsync(u => u.UserName == "rootadmin");
+            Assert.NotNull(rootAdmin);
+            Assert.True(rootAdmin!.MustChangePassword);
+            Assert.True(rootAdmin.IsEmailVerified);
         }
 
         private async Task<(Employee emp, Department dept)> SeedEmployeeAsync(string email)

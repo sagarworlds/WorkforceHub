@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using EMS.Application.Interfaces;
@@ -31,6 +32,11 @@ namespace EMS.Infrastructure.Repositories
         public async Task<IEnumerable<T>> FindAsync(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate)
         {
             return await _dbSet.Where(predicate).ToListAsync();
+        }
+
+        public async Task<List<T>> QueryAsync(Func<IQueryable<T>, IQueryable<T>> transform)
+        {
+            return await transform(_dbSet.AsNoTracking()).ToListAsync();
         }
 
         public async Task AddAsync(T entity)

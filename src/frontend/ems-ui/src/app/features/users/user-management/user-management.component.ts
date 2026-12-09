@@ -5,6 +5,7 @@ import { UserService, UserSummary } from '../user.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
+import { strongPasswordValidator, STRONG_PASSWORD_HINT } from '../../../core/validators/password.validator';
 
 @Component({
   selector: 'app-user-management',
@@ -29,6 +30,7 @@ export class UserManagementComponent implements OnInit {
   showCreateForm = false;
   errorMessage = '';
   currentUserId: string | null = null;
+  readonly passwordHint = STRONG_PASSWORD_HINT;
 
   createUserForm!: FormGroup;
 
@@ -38,7 +40,7 @@ export class UserManagementComponent implements OnInit {
       fullName: ['', [Validators.required, Validators.maxLength(150)]],
       username: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(100), Validators.pattern(/^[a-zA-Z0-9._-]+$/)]],
       email: ['', [Validators.required, Validators.email, Validators.maxLength(255)]],
-      password: ['', [Validators.required, Validators.minLength(6), Validators.maxLength(200)]],
+      password: ['', [Validators.required, strongPasswordValidator()]],
       roleName: ['Employee', [Validators.required]]
     });
     this.loadUsers();

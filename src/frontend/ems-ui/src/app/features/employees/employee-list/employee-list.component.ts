@@ -2,7 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink, Router } from '@angular/router';
-import { EmployeeService, Employee } from '../employee.service';
+import { EmployeeService, Employee, EmployeeInvite } from '../employee.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
@@ -33,6 +33,8 @@ export class EmployeeListComponent implements OnInit {
 
   pendingDeleteEmployee: Employee | null = null;
   isDeleting = false;
+  activeInvite: EmployeeInvite | null = null;
+  isGeneratingInvite = false;
 
   ngOnInit(): void {
     this.isAdmin = this.authService.isAdmin();
@@ -115,5 +117,32 @@ export class EmployeeListComponent implements OnInit {
 
   editEmployee(id: string): void {
     this.router.navigate(['/employees', id, 'edit']);
+  }
+
+  generateInvite(emp: Employee): void {
+    if (this.isGeneratingInvite) return;
+    this.isGeneratingInvite = true;
+    this.employeeService.generateInvite(emp.id).subscribe({
+      next: (invite) => {
+        this.isGeneratingInvite = false;
+        emp.hasPendingInvite = true;
+        this.activeInvite = invite;
+        this.toastService.showSuccess(`Generated invite code for ${invite.employeeName}.`);
+      },
+      error: (err) => {
+        this.isGeneratingInvite = false;
+        this.toastService.showError(err?.error?.detail || 'Failed to generate invitation code.');
+      }
+    });
+  }
+
+  closeInviteModal(): void {
+    this.activeInvite = null;
+  }
+
+  copyInviteCode(): void {
+    if (!this.activeInvite || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    navigator.clipboard.writeText(this.activeInvite.inviteCode);
+    this.toastService.showSuccess('Invitation code copied to clipboard.');
   }
 }

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
 using EMS.Application.Exceptions;
+using EMS.Application.Helpers;
 using EMS.Application.Interfaces;
 using EMS.Application.Interfaces.Services;
 using EMS.Application.Mappings;
@@ -100,6 +101,38 @@ namespace EMS.Application.Services
             return await MapWithLookupsAsync(employee);
         }
 
+        public async Task<EmployeeInviteDto> GenerateInviteAsync(Guid employeeId)
+        {
+            var employee = await _employeeRepository.GetByIdAsync(employeeId);
+            if (employee == null)
+                throw new NotFoundException($"Employee '{employeeId}' not found.");
+
+            if (employee.ApplicationUserId.HasValue)
+                throw new ConflictException("This employee already has a linked user account.");
+
+            if (!employee.IsActive)
+                throw new BusinessRuleException("Cannot generate an invite for an inactive employee.");
+
+            var code = InviteCodeHelper.GenerateCode();
+            var expiresAt = DateTime.UtcNow.AddDays(7);
+
+            employee.InviteTokenHash = InviteCodeHelper.HashCode(code);
+            employee.InviteTokenExpiresAt = expiresAt;
+            employee.UpdatedDate = DateTime.UtcNow;
+
+            _employeeRepository.Update(employee);
+            await _employeeRepository.SaveChangesAsync();
+
+            return new EmployeeInviteDto
+            {
+                EmployeeId = employee.Id,
+                EmployeeName = $"{employee.FirstName} {employee.LastName}".Trim(),
+                Email = employee.Email,
+                InviteCode = code,
+                ExpiresAt = expiresAt
+            };
+        }
+
         public async Task<bool> UpdateAsync(Guid id, UpdateEmployeeDto dto)
         {
             var employee = await _employeeRepository.GetByIdAsync(id);
@@ -117,6 +150,12 @@ namespace EMS.Application.Services
             if (employee.ApplicationUserId == null)
             {
                 employee.ApplicationUserId = await FindAvailableUserIdByEmailAsync(normalizedEmail, id);
+            }
+
+            if (employee.ApplicationUserId.HasValue)
+            {
+                employee.InviteTokenHash = null;
+                employee.InviteTokenExpiresAt = null;
             }
 
             _employeeRepository.Update(employee);
@@ -147,7 +186,9 @@ namespace EMS.Application.Services
 
         private async Task<Guid?> FindAvailableUserIdByEmailAsync(string normalizedEmail, Guid? excludeEmployeeId = null)
         {
-            var matchingUsers = await _userRepository.FindAsync(u => u.Email.ToLower() == normalizedEmail);
+            // Only verified (admin-created or invite-verified) accounts may auto-link by email
+            var matchingUsers = await _userRepository.FindAsync(u =>
+                u.IsEmailVerified && u.Email.ToLower() == normalizedEmail);
             var user = matchingUsers.FirstOrDefault();
             if (user == null) return null;
 

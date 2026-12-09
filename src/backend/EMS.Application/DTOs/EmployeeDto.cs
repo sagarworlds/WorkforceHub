@@ -16,6 +16,7 @@ namespace EMS.Application.DTOs
         public Guid DesignationId { get; set; }
         public Guid? ApplicationUserId { get; set; }
         public string? LinkedUserName { get; set; }
+        public bool HasPendingInvite { get; set; }
         public decimal Salary { get; set; }
         public string? Address { get; set; }
         public string Status { get; set; } = string.Empty;

@@ -1,8 +1,11 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { AbstractControl, FormBuilder, FormGroup, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
 import { UserService } from '../../users/user.service';
+import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { strongPasswordValidator, STRONG_PASSWORD_HINT } from '../../../core/validators/password.validator';
 
 @Component({
   selector: 'app-change-password',
@@ -13,16 +16,19 @@ import { ToastService } from '../../../core/services/toast.service';
 export class ChangePasswordComponent implements OnInit {
   private fb = inject(FormBuilder);
   private userService = inject(UserService);
+  private authService = inject(AuthService);
   private toastService = inject(ToastService);
+  private router = inject(Router);
 
   passwordForm!: FormGroup;
   isSubmitting = false;
   errorMessage = '';
+  readonly passwordHint = STRONG_PASSWORD_HINT;
 
   ngOnInit(): void {
     this.passwordForm = this.fb.group({
       currentPassword: ['', [Validators.required]],
-      newPassword: ['', [Validators.required, Validators.minLength(6), Validators.maxLength(200)]],
+      newPassword: ['', [Validators.required, strongPasswordValidator()]],
       confirmNewPassword: ['', [Validators.required]]
     }, { validators: this.matchPasswords });
   }
@@ -47,7 +53,9 @@ export class ChangePasswordComponent implements OnInit {
       next: () => {
         this.isSubmitting = false;
         this.passwordForm.reset();
-        this.toastService.showSuccess('Password updated successfully.');
+        this.authService.clearSession();
+        this.toastService.showSuccess('Password updated! Please sign in again with your new password.');
+        this.router.navigate(['/login']);
       },
       error: (err) => {
         this.isSubmitting = false;

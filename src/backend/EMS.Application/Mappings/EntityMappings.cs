@@ -70,6 +70,9 @@ namespace EMS.Application.Mappings
             DesignationId = entity.DesignationId,
             ApplicationUserId = entity.ApplicationUserId,
             LinkedUserName = linkedUserName,
+            HasPendingInvite = !string.IsNullOrEmpty(entity.InviteTokenHash)
+                && entity.InviteTokenExpiresAt.HasValue
+                && entity.InviteTokenExpiresAt.Value > DateTime.UtcNow,
             Salary = entity.Salary,
             Address = entity.Address,
             Status = entity.Status,

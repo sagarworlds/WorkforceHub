@@ -56,6 +56,9 @@ namespace EMS.Application.Services
             if (employee == null)
                 throw new NotFoundException($"Employee '{dto.EmployeeId}' not found.");
 
+            if (!employee.IsActive || !string.Equals(employee.Status, "Active", StringComparison.OrdinalIgnoreCase))
+                throw new ForbiddenAccessException("Inactive employees cannot record attendance.");
+
             var nowUtc = DateTime.UtcNow;
             var effectiveCheckIn = isAdmin && dto.CheckInTime != default ? dto.CheckInTime : nowUtc;
             var effectiveDate = isAdmin && dto.Date != default ? dto.Date.ToLocalTime().Date : effectiveCheckIn.ToLocalTime().Date;
@@ -89,6 +92,13 @@ namespace EMS.Application.Services
         {
             var attendance = await _repository.GetByIdAsync(id);
             if (attendance == null) return false;
+
+            if (!isAdmin)
+            {
+                var employee = await _employeeRepository.GetByIdAsync(attendance.EmployeeId);
+                if (employee == null || !employee.IsActive || !string.Equals(employee.Status, "Active", StringComparison.OrdinalIgnoreCase))
+                    throw new ForbiddenAccessException("Inactive employees cannot modify attendance.");
+            }
 
             if (!isAdmin && attendance.CheckOutTime.HasValue)
                 throw new ConflictException("Shift has already been checked out.");

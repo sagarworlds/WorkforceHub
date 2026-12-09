@@ -80,15 +80,20 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
+          "options": {
+            "proxyConfig": "proxy.conf.json"
+          },
           "configurations": {
             "production": {
               "buildTarget": "ems-ui:build:production"
             },
             "development": {
-              "buildTarget": "ems-ui:build:development"
+              "buildTarget": "ems-ui:build:development",
+              "proxyConfig": "proxy.conf.json"
             },
             "e2e": {
-              "buildTarget": "ems-ui:build:e2e"
+              "buildTarget": "ems-ui:build:e2e",
+              "proxyConfig": "e2e/proxy.e2e.conf.json"
             }
           },
           "defaultConfiguration": "development"

@@ -29,54 +29,56 @@ namespace EMS.Application.Services
             int limit = 200)
         {
             var clampedLimit = Math.Clamp(limit, 1, 500);
-            var logs = await _auditRepository.GetAllAsync();
-            var users = (await _userRepository.GetAllAsync()).ToDictionary(u => u.Id, u => u.UserName);
+            var targetTable = string.IsNullOrWhiteSpace(tableName) ? null : tableName.Trim().ToLowerInvariant();
+            var targetAction = string.IsNullOrWhiteSpace(action) ? null : action.Trim().ToLowerInvariant();
 
-            var query = logs.AsEnumerable();
-
-            if (!string.IsNullOrWhiteSpace(tableName))
+            var filteredLogs = await _auditRepository.QueryAsync(q =>
             {
-                var targetTable = tableName.Trim();
-                query = query.Where(l => l.TableName.Equals(targetTable, StringComparison.OrdinalIgnoreCase));
-            }
+                if (targetTable != null)
+                    q = q.Where(l => l.TableName.ToLower() == targetTable);
 
-            if (!string.IsNullOrWhiteSpace(action))
-            {
-                var targetAction = action.Trim();
-                query = query.Where(l => l.Action.Equals(targetAction, StringComparison.OrdinalIgnoreCase));
-            }
+                if (targetAction != null)
+                    q = q.Where(l => l.Action.ToLower() == targetAction);
 
-            if (userId.HasValue)
-            {
-                query = query.Where(l => l.UserId == userId.Value);
-            }
+                if (userId.HasValue)
+                    q = q.Where(l => l.UserId == userId.Value);
 
-            return query
-                .OrderByDescending(l => l.Timestamp)
-                .Take(clampedLimit)
-                .Select(l =>
-                {
-                    var userName = "System";
-                    if (l.UserId.HasValue)
-                    {
-                        userName = users.TryGetValue(l.UserId.Value, out var name) ? name : l.UserId.Value.ToString();
-                    }
+                return q.OrderByDescending(l => l.Timestamp).Take(clampedLimit);
+            });
 
-                    return new AuditLogDto
-                    {
-                        Id = l.Id,
-                        UserId = l.UserId,
-                        UserName = userName,
-                        Action = l.Action,
-                        TableName = l.TableName,
-                        RecordId = l.RecordId,
-                        OldValue = l.OldValue,
-                        NewValue = l.NewValue,
-                        Timestamp = l.Timestamp,
-                        IpAddress = l.IpAddress
-                    };
-                })
+            var userIds = filteredLogs
+                .Where(l => l.UserId.HasValue)
+                .Select(l => l.UserId!.Value)
+                .Distinct()
                 .ToList();
+
+            var users = userIds.Count > 0
+                ? (await _userRepository.FindAsync(u => userIds.Contains(u.Id)))
+                    .ToDictionary(u => u.Id, u => u.UserName)
+                : new Dictionary<Guid, string>();
+
+            return filteredLogs.Select(l =>
+            {
+                var userName = "System";
+                if (l.UserId.HasValue)
+                {
+                    userName = users.TryGetValue(l.UserId.Value, out var name) ? name : l.UserId.Value.ToString();
+                }
+
+                return new AuditLogDto
+                {
+                    Id = l.Id,
+                    UserId = l.UserId,
+                    UserName = userName,
+                    Action = l.Action,
+                    TableName = l.TableName,
+                    RecordId = l.RecordId,
+                    OldValue = l.OldValue,
+                    NewValue = l.NewValue,
+                    Timestamp = l.Timestamp,
+                    IpAddress = l.IpAddress
+                };
+            }).ToList();
         }
     }
 }

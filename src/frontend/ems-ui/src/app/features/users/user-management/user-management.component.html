@@ -34,7 +34,7 @@
       <div class="form-field">
         <label for="password">Initial Password *</label>
         <input id="password" type="password" formControlName="password" [class.input-error]="isFieldInvalid('password')">
-        <div *ngIf="isFieldInvalid('password')" class="error-msg">Minimum 6 characters required.</div>
+        <div *ngIf="isFieldInvalid('password')" class="error-msg">{{ passwordHint }}</div>
       </div>
 
       <div class="form-field">
