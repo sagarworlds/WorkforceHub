@@ -6,6 +6,7 @@ import { AttendanceService, Attendance, CreateAttendance, UpdateAttendance } fro
 import { EmployeeService, Employee } from '../../employees/employee.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { triggerBlobDownload } from '../../../core/utils/download.util';
 import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
 
 @Component({
@@ -32,6 +33,7 @@ export class AttendanceListComponent implements OnInit {
 
   isLoading = false;
   isActionLoading = false;
+  isExporting = false;
   errorMessage = '';
   isAdmin = false;
   remarksText = '';
@@ -113,6 +115,23 @@ export class AttendanceListComponent implements OnInit {
 
   onFilterChange(): void {
     this.currentPage = 1;
+  }
+
+  exportCsv(allEmployees = false): void {
+    this.isExporting = true;
+    const empId = allEmployees ? undefined : (this.selectedEmployeeId || undefined);
+
+    this.attendanceService.exportCsv(empId).subscribe({
+      next: (blob) => {
+        this.isExporting = false;
+        triggerBlobDownload(blob, `attendance-${new Date().toISOString().slice(0, 10)}.csv`);
+        this.toastService.showSuccess('Attendance report exported.');
+      },
+      error: (err) => {
+        this.isExporting = false;
+        this.toastService.showError(err?.error?.detail || 'Failed to export attendance report.');
+      }
+    });
   }
 
   loadAttendanceRecords(employeeId: string): void {

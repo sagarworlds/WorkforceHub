@@ -1,6 +1,8 @@
 import { Injectable } from '@angular/core';
-import { ApiService } from '../../core/services/api.service';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { ApiService } from '../../core/services/api.service';
+import { environment } from '../../../environments/environment';
 
 export interface LeaveRequest {
   id: string;
@@ -29,13 +31,22 @@ export interface UpdateLeaveStatus {
   status: string; // Approved, Rejected
 }
 
+export interface LeaveBalance {
+  leaveType: string;
+  year: number;
+  annualAllowance: number | null;
+  usedDays: number;
+  pendingDays: number;
+  remainingDays: number | null;
+}
+
 @Injectable({
   providedIn: 'root'
 })
 export class LeaveService {
   private endpoint = 'api/LeaveRequests';
 
-  constructor(private api: ApiService) {}
+  constructor(private api: ApiService, private http: HttpClient) {}
 
   getAll(): Observable<LeaveRequest[]> {
     return this.api.getAll<LeaveRequest>(this.endpoint);
@@ -43,6 +54,28 @@ export class LeaveService {
 
   getByEmployee(employeeId: string): Observable<LeaveRequest[]> {
     return this.api.get<LeaveRequest[]>(`${this.endpoint}/employee/${employeeId}`);
+  }
+
+  getBalances(employeeId: string, year?: number): Observable<LeaveBalance[]> {
+    let params = new HttpParams();
+    if (year) params = params.set('year', year.toString());
+    return this.api.get<LeaveBalance[]>(`${this.endpoint}/balances/${employeeId}`, params);
+  }
+
+  getMyBalances(year?: number): Observable<LeaveBalance[]> {
+    let params = new HttpParams();
+    if (year) params = params.set('year', year.toString());
+    return this.api.get<LeaveBalance[]>(`${this.endpoint}/balances/me`, params);
+  }
+
+  exportCsv(employeeId?: string, status?: string): Observable<Blob> {
+    let params = new HttpParams();
+    if (employeeId) params = params.set('employeeId', employeeId);
+    if (status) params = params.set('status', status);
+    return this.http.get(`${environment.apiUrl}/${this.endpoint}/export`, {
+      params,
+      responseType: 'blob'
+    });
   }
 
   applyLeave(leave: CreateLeaveRequest): Observable<LeaveRequest> {

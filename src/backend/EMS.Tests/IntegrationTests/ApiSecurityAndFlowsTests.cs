@@ -298,6 +298,81 @@ namespace EMS.Tests.IntegrationTests
             Assert.Equal(HttpStatusCode.Forbidden, deactivatedLogin.StatusCode);
         }
 
+        [Fact]
+        public async Task AuditLogs_LeaveBalances_And_CsvExports_EnforcePermissionsAndReturnData()
+        {
+            var adminToken = await LoginAsync("admin", "Admin123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+            var deptResp = await _client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto { Name = "Ops" });
+            var dept = await deptResp.Content.ReadFromJsonAsync<DepartmentDto>();
+            var desigResp = await _client.PostAsJsonAsync("/api/Designations", new CreateDesignationDto { Name = "Lead" });
+            var desig = await desigResp.Content.ReadFromJsonAsync<DesignationDto>();
+
+            var empResp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "John",
+                LastName = "Doe",
+                Email = "user1@ems.com",
+                Phone = "555-0111",
+                DateOfBirth = new DateTime(1992, 1, 1),
+                Gender = "Male",
+                DateOfJoining = new DateTime(2024, 1, 1),
+                DepartmentId = dept!.Id,
+                DesignationId = desig!.Id,
+                Salary = 6500
+            });
+            var emp = await empResp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            // User1 logs in -> clocks in, applies 2 days of Casual leave, fetches own balances & CSVs
+            var user1Token = await LoginAsync("user1", "User123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", user1Token);
+
+            // Employee blocked from Admin AuditLogs
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.GetAsync("/api/AuditLogs")).StatusCode);
+
+            await _client.PostAsJsonAsync("/api/Attendance", new CreateAttendanceDto { EmployeeId = emp!.Id, Remarks = "Shift 1" });
+            await _client.PostAsJsonAsync("/api/LeaveRequests", new CreateLeaveRequestDto
+            {
+                EmployeeId = emp.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(2027, 3, 1),
+                EndDate = new DateTime(2027, 3, 2),
+                TotalDays = 2,
+                Reason = "Rest"
+            });
+
+            var balances = await _client.GetFromJsonAsync<List<LeaveBalanceDto>>("/api/LeaveRequests/balances/me?year=2027");
+            Assert.NotNull(balances);
+            var casual = balances!.Find(b => b.LeaveType == "Casual");
+            Assert.NotNull(casual);
+            Assert.Equal(12m, casual!.AnnualAllowance);
+            Assert.Equal(2m, casual.PendingDays);
+            Assert.Equal(10m, casual.RemainingDays);
+
+            // Export CSVs as user1
+            var attCsv = await _client.GetAsync("/api/Attendance/export");
+            attCsv.EnsureSuccessStatusCode();
+            var attCsvText = await attCsv.Content.ReadAsStringAsync();
+            Assert.Contains("Employee,Date,CheckInTime,CheckOutTime,Status,Remarks", attCsvText);
+            Assert.Contains("John Doe", attCsvText);
+
+            var leaveCsv = await _client.GetAsync("/api/LeaveRequests/export");
+            leaveCsv.EnsureSuccessStatusCode();
+            var leaveCsvText = await leaveCsv.Content.ReadAsStringAsync();
+            Assert.Contains("Employee,LeaveType,StartDate,EndDate,TotalDays,Status,Reason,ApprovalDate", leaveCsvText);
+            Assert.Contains("Casual", leaveCsvText);
+
+            // Employee cannot export another random employeeId
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.GetAsync($"/api/Attendance/export?employeeId={Guid.NewGuid()}")).StatusCode);
+
+            // Admin can query AuditLogs with filters
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+            var logs = await _client.GetFromJsonAsync<List<AuditLogDto>>("/api/AuditLogs?tableName=Employee&action=Added");
+            Assert.NotNull(logs);
+            Assert.Contains(logs!, l => l.UserName == "admin" && l.RecordId == emp.Id.ToString());
+        }
+
         private async Task<string> LoginAsync(string username, string password)
         {
             var resp = await _client.PostAsJsonAsync("/api/Auth/login", new LoginDto

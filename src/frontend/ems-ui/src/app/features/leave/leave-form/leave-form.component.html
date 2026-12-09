@@ -42,6 +42,15 @@
           <option value="Unpaid">Unpaid Leave</option>
         </select>
         <div *ngIf="isFieldInvalid('leaveType')" class="error-msg">Please select a leave category.</div>
+        <div *ngIf="selectedTypeBalance" style="font-size: 0.82rem; color: var(--secondary); margin-top: 0.35rem;">
+          Available {{ selectedTypeBalance.year }} balance:
+          <strong>
+            {{ selectedTypeBalance.remainingDays !== null ? selectedTypeBalance.remainingDays + ' day(s)' : 'Unlimited' }}
+          </strong>
+          <span *ngIf="selectedTypeBalance.annualAllowance !== null">
+            (Used: {{ selectedTypeBalance.usedDays }}, Pending: {{ selectedTypeBalance.pendingDays }} of {{ selectedTypeBalance.annualAllowance }})
+          </span>
+        </div>
       </div>
 
       <!-- Start Date -->

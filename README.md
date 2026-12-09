@@ -24,13 +24,14 @@ A full-stack Employee Management System built with a **Clean Architecture** ASP.
 ## Key Features
 
 * **Authentication & Self-Registration**: Login (`/login`) and employee self-registration (`/register`) with automatic email matching to existing unlinked employee profiles.
-* **Admin Panel & User Management**: Employee CRUD with login-account link visibility, User Account provisioning/activation (`/users`), Department & Designation management, company-wide Pending Leave Queue + full leave history, and attendance administration.
-* **Self Service (Available to both Employees and Admins)**: Personal profile (`/my-profile`), daily Clock-In/Clock-Out (`/attendance`), leave requests (`/leave`, `/leave/new`), change password (`/change-password`), and live role-specific dashboard metrics.
+* **Admin Panel & User Management**: Employee CRUD with login-account link visibility, User Account provisioning/activation (`/users`), Department & Designation management, company-wide Pending Leave Queue + full leave history, attendance administration, and an **Audit Log Viewer** (`/audit-logs`) with actor/payload inspection.
+* **Self Service (Available to both Employees and Admins)**: Personal profile (`/my-profile`), daily Clock-In/Clock-Out (`/attendance`), leave requests (`/leave`, `/leave/new`) with annual leave balance tracking, CSV report exports, change password (`/change-password`), and live role-specific dashboard metrics.
 * **Server-Enforced Business Rules**:
   * Duplicate email/department/designation checks (`409 Conflict`)
   * Referential protection preventing deleting departments/designations with assigned employees
   * Single daily attendance record per employee, server-side check-in/out validation, and `CheckOutTime >= CheckInTime` enforcement
-  * Server-calculated leave duration, overlapping leave rejection, and `Pending`-only approval transitions
+  * Server-calculated leave duration, annual leave balance quotas (`Casual`, `Sick`, `Earned`, `Maternity`, unlimited `Unpaid`), overlapping leave rejection, and `Pending`-only approval transitions
+  * RFC 4180 CSV attendance and leave exports with formula-injection protection
 
 ---
 
@@ -90,6 +91,13 @@ dotnet test EMS.slnx
 ```powershell
 cd src/frontend/ems-ui
 npm test -- --watch=false
+```
+
+### End-to-End Browser Tests (`Playwright`)
+Uses local Chrome against an isolated temporary SQLite database and Angular `e2e` dev configuration:
+```powershell
+cd src/frontend/ems-ui
+npm run test:e2e
 ```
 
 ### Frontend Production Build

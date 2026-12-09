@@ -54,6 +54,10 @@ describe('LeaveListComponent', () => {
     const mockLeaveService = {
       getAll: () => of(sampleLeaves),
       getByEmployee: () => of([]),
+      getBalances: () => of([
+        { leaveType: 'Casual', year: 2026, annualAllowance: 12, usedDays: 0, pendingDays: 1, remainingDays: 11 }
+      ]),
+      exportCsv: () => of(new Blob(['Employee,LeaveType\n'])),
       updateLeaveStatus: () => of(undefined),
       deleteLeave: () => of(undefined)
     };

@@ -13,6 +13,7 @@ The frontend uses Angular **Standalone Components** organized by `core`, `layout
 Each module lives under `src/app/features/<feature-name>` with a dedicated service and standalone components:
 - `auth`: `LoginComponent`, `RegisterComponent`, `ChangePasswordComponent`
 - `users`: `UserManagementComponent` + `UserService` (`/users`)
+- `audit-logs`: `AuditLogListComponent` + `AuditLogService` (`/audit-logs`)
 - `dashboard`: `DashboardComponent` + `DashboardService` (`GET /api/Dashboard/summary`)
 - `employees`: `EmployeeListComponent`, `EmployeeFormComponent`, `EmployeeProfileComponent`
 - `departments`: `DepartmentListComponent`, `DepartmentFormComponent`

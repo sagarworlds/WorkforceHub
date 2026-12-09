@@ -2,13 +2,18 @@
   <div class="page-header">
     <div>
       <h1 class="page-title">Leave Request Directory</h1>
-      <p style="color: var(--text-muted); font-size: 0.9rem;">Review company leave approvals and submit time-off requests.</p>
+      <p style="color: var(--text-muted); font-size: 0.9rem;">Review company leave approvals, track annual quotas, and export reports.</p>
     </div>
 
-    <a class="btn btn-primary" routerLink="/leave/new">
-      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 0.25rem;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
-      Request Time Off
-    </a>
+    <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+      <button type="button" class="btn btn-secondary" (click)="exportCsv()" [disabled]="isExporting || isLoading">
+        {{ isExporting ? 'Exporting...' : 'Export CSV' }}
+      </button>
+      <a class="btn btn-primary" routerLink="/leave/new">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 0.25rem;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+        Request Time Off
+      </a>
+    </div>
   </div>
 
   <!-- Admin View Switcher -->
@@ -23,6 +28,20 @@
     <button type="button" class="tab-btn" [class.active]="adminTab === 'mine'" (click)="switchAdminTab('mine')">
       My Requests
     </button>
+  </div>
+
+  <!-- Leave Balances Strip -->
+  <div *ngIf="balances.length > 0 && !isLoading" class="balance-strip">
+    <div class="balance-card" *ngFor="let bal of balances">
+      <div class="balance-type">{{ bal.leaveType }} ({{ bal.year }})</div>
+      <div class="balance-value">
+        {{ bal.remainingDays !== null ? bal.remainingDays + ' days left' : 'Unlimited' }}
+      </div>
+      <div class="balance-meta">
+        Used: {{ bal.usedDays }} &middot; Pending: {{ bal.pendingDays }}
+        <span *ngIf="bal.annualAllowance !== null"> / {{ bal.annualAllowance }}</span>
+      </div>
+    </div>
   </div>
 
   <div *ngIf="errorMessage" class="alert-error">

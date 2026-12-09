@@ -31,4 +31,14 @@ namespace EMS.Application.DTOs
     {
         public string Status { get; set; } = string.Empty;
     }
+
+    public class LeaveBalanceDto
+    {
+        public string LeaveType { get; set; } = string.Empty;
+        public int Year { get; set; }
+        public decimal? AnnualAllowance { get; set; }
+        public decimal UsedDays { get; set; }
+        public decimal PendingDays { get; set; }
+        public decimal? RemainingDays { get; set; }
+    }
 }

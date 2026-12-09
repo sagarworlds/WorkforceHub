@@ -13,6 +13,16 @@ namespace EMS.Application.Services
 {
     public class LeaveService : ILeaveService
     {
+        private static readonly IReadOnlyDictionary<string, decimal?> AnnualAllowances =
+            new Dictionary<string, decimal?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Casual"] = 12m,
+                ["Sick"] = 10m,
+                ["Earned"] = 15m,
+                ["Maternity"] = 90m,
+                ["Unpaid"] = null
+            };
+
         private readonly IGenericRepository<LeaveRequest> _repository;
         private readonly IGenericRepository<Employee> _employeeRepository;
 
@@ -58,6 +68,46 @@ namespace EMS.Application.Services
             return filtered.Select(l => l.ToDto(empName)).ToList();
         }
 
+        public async Task<IEnumerable<LeaveBalanceDto>> GetBalancesAsync(Guid employeeId, int? year = null)
+        {
+            var employee = await _employeeRepository.GetByIdAsync(employeeId);
+            if (employee == null)
+                throw new NotFoundException($"Employee '{employeeId}' not found.");
+
+            var targetYear = year ?? DateTime.UtcNow.Year;
+            var leavesInYear = (await _repository.FindAsync(l => l.EmployeeId == employeeId))
+                .Where(l => l.StartDate.Year == targetYear)
+                .ToList();
+
+            var balances = new List<LeaveBalanceDto>();
+            foreach (var entry in AnnualAllowances)
+            {
+                var used = leavesInYear
+                    .Where(l => l.Status == "Approved" && l.LeaveType.Equals(entry.Key, StringComparison.OrdinalIgnoreCase))
+                    .Sum(l => l.TotalDays);
+
+                var pending = leavesInYear
+                    .Where(l => l.Status == "Pending" && l.LeaveType.Equals(entry.Key, StringComparison.OrdinalIgnoreCase))
+                    .Sum(l => l.TotalDays);
+
+                decimal? remaining = entry.Value.HasValue
+                    ? Math.Max(0m, entry.Value.Value - used - pending)
+                    : null;
+
+                balances.Add(new LeaveBalanceDto
+                {
+                    LeaveType = entry.Key,
+                    Year = targetYear,
+                    AnnualAllowance = entry.Value,
+                    UsedDays = used,
+                    PendingDays = pending,
+                    RemainingDays = remaining
+                });
+            }
+
+            return balances;
+        }
+
         public async Task<int> GetPendingCountAsync()
         {
             var pending = await _repository.FindAsync(l => l.Status == "Pending");
@@ -75,8 +125,12 @@ namespace EMS.Application.Services
             if (endDate < startDate)
                 throw new BusinessRuleException("End date cannot be earlier than start date.");
 
-            var existingLeaves = await _repository.FindAsync(l =>
-                l.EmployeeId == dto.EmployeeId && l.Status != "Rejected");
+            var rawType = dto.LeaveType.Trim();
+            var canonicalType = AnnualAllowances.Keys.FirstOrDefault(k => k.Equals(rawType, StringComparison.OrdinalIgnoreCase))
+                ?? throw new BusinessRuleException($"Unsupported leave type '{dto.LeaveType}'.");
+
+            var existingLeaves = (await _repository.FindAsync(l =>
+                l.EmployeeId == dto.EmployeeId && l.Status != "Rejected")).ToList();
 
             var hasOverlap = existingLeaves.Any(l =>
                 l.StartDate.Date <= endDate && l.EndDate.Date >= startDate);
@@ -85,11 +139,26 @@ namespace EMS.Application.Services
 
             var calculatedDays = (decimal)((endDate - startDate).TotalDays + 1);
 
+            if (AnnualAllowances[canonicalType] is decimal allowance)
+            {
+                var committedDays = existingLeaves
+                    .Where(l => l.StartDate.Year == startDate.Year &&
+                                l.LeaveType.Equals(canonicalType, StringComparison.OrdinalIgnoreCase))
+                    .Sum(l => l.TotalDays);
+
+                var remaining = Math.Max(0m, allowance - committedDays);
+                if (committedDays + calculatedDays > allowance)
+                {
+                    throw new BusinessRuleException(
+                        $"Insufficient {canonicalType} leave balance for {startDate.Year}. Requested {calculatedDays} day(s), remaining available: {remaining} day(s).");
+                }
+            }
+
             var leave = new LeaveRequest
             {
                 Id = Guid.NewGuid(),
                 EmployeeId = dto.EmployeeId,
-                LeaveType = dto.LeaveType.Trim(),
+                LeaveType = canonicalType,
                 StartDate = startDate,
                 EndDate = endDate,
                 TotalDays = calculatedDays,

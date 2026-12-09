@@ -1,6 +1,8 @@
 import { Injectable } from '@angular/core';
-import { ApiService } from '../../core/services/api.service';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { ApiService } from '../../core/services/api.service';
+import { environment } from '../../../environments/environment';
 
 export interface Attendance {
   id: string;
@@ -33,7 +35,7 @@ export interface UpdateAttendance {
 export class AttendanceService {
   private endpoint = 'api/Attendance';
 
-  constructor(private api: ApiService) {}
+  constructor(private api: ApiService, private http: HttpClient) {}
 
   getByEmployee(employeeId: string): Observable<Attendance[]> {
     return this.api.get<Attendance[]>(`${this.endpoint}/employee/${employeeId}`);
@@ -45,5 +47,14 @@ export class AttendanceService {
 
   updateAttendance(id: string, attendance: UpdateAttendance): Observable<void> {
     return this.api.put(`${this.endpoint}/${id}`, attendance);
+  }
+
+  exportCsv(employeeId?: string): Observable<Blob> {
+    let params = new HttpParams();
+    if (employeeId) params = params.set('employeeId', employeeId);
+    return this.http.get(`${environment.apiUrl}/${this.endpoint}/export`, {
+      params,
+      responseType: 'blob'
+    });
   }
 }

@@ -5,14 +5,23 @@
       <p style="color: var(--text-muted); font-size: 0.9rem;">Log work hours and review historical attendance records.</p>
     </div>
 
-    <!-- Admin Employee Selector -->
-    <div *ngIf="isAdmin" class="select-employee-container">
-      <label for="employeeSelect" style="margin-bottom: 0.25rem;">Select Employee:</label>
-      <select id="employeeSelect" [(ngModel)]="selectedEmployeeId" (change)="onEmployeeChange()" style="width: auto; min-width: 250px;">
-        <option *ngFor="let emp of employees" [value]="emp.id">
-          {{ emp.firstName }} {{ emp.lastName }}{{ emp.id === selfEmployeeId ? ' (You)' : '' }}
-        </option>
-      </select>
+    <div style="display: flex; align-items: flex-end; gap: 0.75rem; flex-wrap: wrap;">
+      <button type="button" class="btn btn-secondary" (click)="exportCsv(false)" [disabled]="isExporting || isLoading || !selectedEmployeeId">
+        {{ isExporting ? 'Exporting...' : 'Export CSV' }}
+      </button>
+      <button *ngIf="isAdmin" type="button" class="btn btn-secondary" (click)="exportCsv(true)" [disabled]="isExporting || isLoading">
+        Export All
+      </button>
+
+      <!-- Admin Employee Selector -->
+      <div *ngIf="isAdmin" class="select-employee-container">
+        <label for="employeeSelect" style="margin-bottom: 0.25rem;">Select Employee:</label>
+        <select id="employeeSelect" [(ngModel)]="selectedEmployeeId" (change)="onEmployeeChange()" style="width: auto; min-width: 250px;">
+          <option *ngFor="let emp of employees" [value]="emp.id">
+            {{ emp.firstName }} {{ emp.lastName }}{{ emp.id === selfEmployeeId ? ' (You)' : '' }}
+          </option>
+        </select>
+      </div>
     </div>
   </div>
 

@@ -29,6 +29,8 @@ This document tracks implementation status across WorkforceHub (EMS).
   - [x] Admin User Management (`/users`) and self-service Change Password (`/change-password`).
   - [x] Login-account link visibility on Employee Directory and company-wide Pending Leave Queue + Admin self-service tabs.
   - [x] In-app `ToastContainerComponent`, `ConfirmDialogComponent`, and search/filtering + pagination across tables.
+  - [x] Admin Audit Log Viewer (`/audit-logs`), annual Leave Balances (`Casual`, `Sick`, `Earned`, `Maternity`, `Unpaid`), and CSV report exports.
+  - [x] Playwright End-to-End browser tests (`e2e/workforcehub.spec.ts`).
 
 ## Future Enhancements
 - [ ] Server-side cursor/offset pagination for very large datasets.

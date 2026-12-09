@@ -1,0 +1,116 @@
+<div class="page-container">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Audit Logs</h1>
+      <p style="color: var(--text-muted); font-size: 0.9rem;">Track entity additions, modifications, and deletions with actor attribution.</p>
+    </div>
+    <button type="button" class="btn btn-secondary" (click)="loadLogs()" [disabled]="isLoading">
+      Refresh Logs
+    </button>
+  </div>
+
+  <div class="card" style="padding: 0; overflow: hidden;">
+    <div class="filter-bar">
+      <input
+        type="search"
+        [(ngModel)]="searchTerm"
+        (ngModelChange)="onFilterChange()"
+        placeholder="Search by user, record ID, IP, or payload..."
+        aria-label="Search audit logs"
+      >
+      <select [(ngModel)]="tableFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by entity table">
+        <option value="">All Entities</option>
+        <option *ngFor="let tbl of tableOptions" [value]="tbl">{{ tbl }}</option>
+      </select>
+      <select [(ngModel)]="actionFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by action">
+        <option value="">All Actions</option>
+        <option value="Added">Added</option>
+        <option value="Modified">Modified</option>
+        <option value="Deleted">Deleted</option>
+      </select>
+    </div>
+
+    <div *ngIf="isLoading" class="state-container">
+      <div class="spinner"></div>
+      <p>Loading audit logs...</p>
+    </div>
+
+    <div *ngIf="errorMessage && !isLoading" class="state-container error-state">
+      <p>{{ errorMessage }}</p>
+      <button type="button" class="btn btn-secondary" (click)="loadLogs()">Retry</button>
+    </div>
+
+    <div *ngIf="!isLoading && !errorMessage && filteredLogs.length === 0" class="state-container">
+      <p>No matching audit entries recorded.</p>
+    </div>
+
+    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && pagedLogs.length > 0">
+      <table>
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Actor</th>
+            <th>Action</th>
+            <th>Entity</th>
+            <th>Record ID</th>
+            <th>IP</th>
+            <th style="text-align: right;">Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let log of pagedLogs">
+            <td style="white-space: nowrap;">{{ formatTimestamp(log.timestamp) }}</td>
+            <td style="font-weight: 600; color: var(--text-main);">{{ log.userName }}</td>
+            <td>
+              <span class="badge" [class]="getActionClass(log.action)">{{ log.action }}</span>
+            </td>
+            <td>{{ log.tableName }}</td>
+            <td style="font-family: monospace; font-size: 0.8rem;">{{ log.recordId || '-' }}</td>
+            <td style="font-family: monospace; font-size: 0.8rem;">{{ log.ipAddress || '-' }}</td>
+            <td style="text-align: right;">
+              <button type="button" class="btn btn-secondary btn-sm" (click)="inspect(log)">
+                Inspect
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <app-pagination
+      *ngIf="!isLoading && !errorMessage"
+      [totalItems]="filteredLogs.length"
+      [currentPage]="currentPage"
+      [pageSize]="pageSize"
+      (pageChange)="currentPage = $event"
+    ></app-pagination>
+  </div>
+</div>
+
+<!-- Audit Payload Modal -->
+@if (inspectedLog) {
+  <div class="modal-backdrop" (click)="closeInspect()">
+    <div class="modal-card" style="max-width: 720px; max-height: 85vh; overflow-y: auto;" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h3 class="modal-title" style="margin-bottom: 0;">
+          {{ inspectedLog.tableName }} — {{ inspectedLog.action }}
+        </h3>
+        <button type="button" class="btn btn-secondary btn-sm" (click)="closeInspect()">Close</button>
+      </div>
+      <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
+        Actor: <strong>{{ inspectedLog.userName }}</strong> &middot; Record: <code>{{ inspectedLog.recordId || 'N/A' }}</code> &middot; {{ formatTimestamp(inspectedLog.timestamp) }}
+      </p>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;">
+        <div>
+          <label>Previous Values</label>
+          <pre style="background: var(--background); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem; font-size: 0.8rem; overflow-x: auto; white-space: pre-wrap;">{{ formatJson(inspectedLog.oldValue) }}</pre>
+        </div>
+        <div>
+          <label>New Values</label>
+          <pre style="background: var(--background); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem; font-size: 0.8rem; overflow-x: auto; white-space: pre-wrap;">{{ formatJson(inspectedLog.newValue) }}</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+}

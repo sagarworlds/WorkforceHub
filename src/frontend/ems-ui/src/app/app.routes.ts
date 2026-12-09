@@ -90,6 +90,11 @@ export const routes: Routes = [
     canActivate: [adminGuard]
   },
   {
+    path: 'audit-logs',
+    loadComponent: () => import('./features/audit-logs/audit-log-list/audit-log-list.component').then(m => m.AuditLogListComponent),
+    canActivate: [adminGuard]
+  },
+  {
     path: 'change-password',
     loadComponent: () => import('./features/auth/change-password/change-password.component').then(m => m.ChangePasswordComponent),
     canActivate: [authGuard]

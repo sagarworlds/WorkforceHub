@@ -11,7 +11,7 @@ Contains core business entities with zero external dependencies:
 ### 2. Application Layer (`EMS.Application`)
 Contains business logic, contracts, DTOs, mappings, and validation rules:
 - **DTOs**: Request/response models (`EmployeeDto`, `DepartmentDto`, `DesignationDto`, `AttendanceDto`, `LeaveRequestDto`, `AuthDto`, `DashboardSummaryDto`)
-- **Interfaces**: `IGenericRepository<T>`, `IPasswordHasher`, `ITokenService`, `ICurrentUserService`, and service interfaces (`IEmployeeService`, `IDepartmentService`, `IDesignationService`, `IAttendanceService`, `ILeaveService`, `IDashboardService`)
+- **Interfaces**: `IGenericRepository<T>`, `IPasswordHasher`, `ITokenService`, `ICurrentUserService`, and service interfaces (`IEmployeeService`, `IDepartmentService`, `IDesignationService`, `IAttendanceService`, `ILeaveService`, `IDashboardService`, `IAuditLogService`)
 - **Services**: Business rule enforcement, email auto-linking, overlap/duplicate checks, and bulk lookup mapping
 - **Validations**: `FluentValidation` validators executed globally by `ValidationFilter`
 - **Mappings**: Explicit compile-time mapping extensions (`EntityMappings`)
@@ -23,7 +23,7 @@ Handles persistence, migrations, security primitives, and JWT generation:
 - **Security & Tokens**: `Pbkdf2PasswordHasher` (PBKDF2-SHA256) and `TokenService`
 
 ### 4. API Layer (`EMS.API`)
-- **Controllers**: `AuthController`, `EmployeesController`, `DepartmentsController`, `DesignationsController`, `AttendanceController`, `LeaveRequestsController`, `DashboardController`
+- **Controllers**: `AuthController`, `EmployeesController`, `DepartmentsController`, `DesignationsController`, `AttendanceController`, `LeaveRequestsController`, `DashboardController`, `AuditLogsController`
 - **Cross-Cutting**: `ValidationFilter`, `ExceptionHandlingMiddleware` (`ProblemDetails`), `CurrentUserService`, Serilog, CORS (`AllowedFrontend`), JWT Bearer auth, and Swagger
 
 ## Authentication & Authorization Flow

@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, forkJoin, of } from 'rxjs';
-import { LeaveService, CreateLeaveRequest } from '../leave.service';
+import { LeaveService, CreateLeaveRequest, LeaveBalance } from '../leave.service';
 import { EmployeeService, Employee } from '../../employees/employee.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -26,6 +26,7 @@ export class LeaveFormComponent implements OnInit {
   leaveForm!: FormGroup;
   employees: Employee[] = [];
   currentEmployee: Employee | null = null;
+  balances: LeaveBalance[] = [];
   isAdmin = false;
   isLoading = false;
   isSubmitting = false;
@@ -35,11 +36,25 @@ export class LeaveFormComponent implements OnInit {
     this.isAdmin = this.authService.isAdmin();
     this.initForm();
 
+    this.leaveForm.get('employeeId')?.valueChanges.subscribe((empId: string) => {
+      if (empId) {
+        this.loadBalances(empId);
+      } else {
+        this.balances = [];
+      }
+    });
+
     if (this.isAdmin) {
       this.loadAllEmployees();
     } else {
       this.loadSelfEmployee();
     }
+  }
+
+  get selectedTypeBalance(): LeaveBalance | null {
+    const selectedType = this.leaveForm?.get('leaveType')?.value;
+    if (!selectedType) return null;
+    return this.balances.find(b => b.leaveType === selectedType) ?? null;
   }
 
   private initForm(): void {
@@ -86,6 +101,14 @@ export class LeaveFormComponent implements OnInit {
         console.error('Failed to load profile', err);
         this.errorMessage = err?.error?.detail || 'Failed to load your employee profile details.';
         this.isLoading = false;
+      }
+    });
+  }
+
+  private loadBalances(employeeId: string): void {
+    this.leaveService.getBalances(employeeId).pipe(catchError(() => of([]))).subscribe({
+      next: (data) => {
+        this.balances = data;
       }
     });
   }

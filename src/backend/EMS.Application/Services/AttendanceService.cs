@@ -26,6 +26,15 @@ namespace EMS.Application.Services
             _employeeRepository = employeeRepository;
         }
 
+        public async Task<IEnumerable<AttendanceDto>> GetAllAsync()
+        {
+            var all = await _repository.GetAllAsync();
+            return all
+                .OrderByDescending(a => a.Date)
+                .Select(a => a.ToDto())
+                .ToList();
+        }
+
         public async Task<AttendanceDto?> GetByIdAsync(Guid id)
         {
             var attendance = await _repository.GetByIdAsync(id);

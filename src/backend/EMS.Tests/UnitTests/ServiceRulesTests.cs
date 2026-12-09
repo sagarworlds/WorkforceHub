@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
 using EMS.Application.Exceptions;
+using EMS.Application.Helpers;
 using EMS.Application.Services;
 using EMS.Domain.Entities;
 using EMS.Infrastructure.Persistence;
@@ -200,6 +201,75 @@ namespace EMS.Tests.UnitTests
                 checkIn.Id,
                 new UpdateAttendanceDto { Remarks = "Retry" },
                 isAdmin: false));
+        }
+
+        [Fact]
+        public async Task LeaveService_EnforcesAnnualAllowance_AndComputesBalances()
+        {
+            var (emp, _) = await SeedEmployeeAsync("quota.user@ems.com");
+            var leaveService = new LeaveService(
+                new GenericRepository<LeaveRequest>(_context),
+                new GenericRepository<Employee>(_context));
+
+            var targetYear = 2027;
+            // Exceeding 12 Casual days in a single request fails
+            await Assert.ThrowsAsync<BusinessRuleException>(() => leaveService.ApplyLeaveAsync(new CreateLeaveRequestDto
+            {
+                EmployeeId = emp.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(targetYear, 1, 1),
+                EndDate = new DateTime(targetYear, 1, 15),
+                TotalDays = 15,
+                Reason = "Too long"
+            }));
+
+            // Apply 5 Casual days (Pending) + approve
+            var req1 = await leaveService.ApplyLeaveAsync(new CreateLeaveRequestDto
+            {
+                EmployeeId = emp.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(targetYear, 2, 1),
+                EndDate = new DateTime(targetYear, 2, 5),
+                TotalDays = 5,
+                Reason = "Break"
+            });
+
+            var balancesWhilePending = (await leaveService.GetBalancesAsync(emp.Id, targetYear)).ToList();
+            var casualPending = balancesWhilePending.First(b => b.LeaveType == "Casual");
+            Assert.Equal(12m, casualPending.AnnualAllowance);
+            Assert.Equal(0m, casualPending.UsedDays);
+            Assert.Equal(5m, casualPending.PendingDays);
+            Assert.Equal(7m, casualPending.RemainingDays);
+
+            await leaveService.UpdateLeaveStatusAsync(req1.Id, "Approved", Guid.Parse("00000000-0000-0000-0000-000000000003"));
+
+            var balancesAfterApprove = (await leaveService.GetBalancesAsync(emp.Id, targetYear)).ToList();
+            var casualApproved = balancesAfterApprove.First(b => b.LeaveType == "Casual");
+            Assert.Equal(5m, casualApproved.UsedDays);
+            Assert.Equal(0m, casualApproved.PendingDays);
+            Assert.Equal(7m, casualApproved.RemainingDays);
+
+            // Unpaid stays uncapped
+            var unpaid = balancesAfterApprove.First(b => b.LeaveType == "Unpaid");
+            Assert.Null(unpaid.AnnualAllowance);
+            Assert.Null(unpaid.RemainingDays);
+        }
+
+        [Fact]
+        public async Task AuditLogService_And_CsvExporter_WorkCorrectly()
+        {
+            await SeedEmployeeAsync("audit.user@ems.com");
+            var auditService = new AuditLogService(
+                new GenericRepository<AuditLog>(_context),
+                new GenericRepository<ApplicationUser>(_context));
+
+            var empLogs = (await auditService.GetLogsAsync(tableName: nameof(Employee), action: "Added")).ToList();
+            Assert.NotEmpty(empLogs);
+            Assert.All(empLogs, l => Assert.Equal("Employee", l.TableName));
+
+            // CSV formula injection defense & RFC 4180 quoting
+            Assert.Equal("'=cmd()", CsvExporter.EscapeCell("=cmd()"));
+            Assert.Equal("\"hello, \"\"world\"\"\"", CsvExporter.EscapeCell("hello, \"world\""));
         }
 
         private async Task<(Employee emp, Department dept)> SeedEmployeeAsync(string email)

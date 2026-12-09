@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
+using EMS.Application.Helpers;
 using EMS.Application.Interfaces;
 using EMS.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -34,6 +36,54 @@ namespace EMS.API.Controllers
 
             var attendance = await _attendanceService.GetByEmployeeIdAsync(employeeId);
             return Ok(attendance);
+        }
+
+        [HttpGet("export")]
+        public async Task<IActionResult> ExportCsv([FromQuery] Guid? employeeId = null)
+        {
+            IEnumerable<AttendanceDto> records;
+            Dictionary<Guid, string> employeeNames;
+
+            if (CurrentUser.IsAdmin)
+            {
+                var employees = await _employeeService.GetAllAsync();
+                employeeNames = employees.ToDictionary(e => e.Id, e => $"{e.FirstName} {e.LastName}".Trim());
+
+                records = employeeId.HasValue
+                    ? await _attendanceService.GetByEmployeeIdAsync(employeeId.Value)
+                    : await _attendanceService.GetAllAsync();
+            }
+            else
+            {
+                if (!CurrentUser.UserId.HasValue)
+                    return Unauthorized();
+
+                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
+                if (self == null)
+                    return Forbid();
+
+                if (employeeId.HasValue && employeeId.Value != self.Id)
+                    return Forbid();
+
+                employeeNames = new Dictionary<Guid, string>
+                {
+                    [self.Id] = $"{self.FirstName} {self.LastName}".Trim()
+                };
+                records = await _attendanceService.GetByEmployeeIdAsync(self.Id);
+            }
+
+            var headers = new[] { "Employee", "Date", "CheckInTime", "CheckOutTime", "Status", "Remarks" };
+            var csvBytes = CsvExporter.BuildCsv(headers, records, a => new[]
+            {
+                employeeNames.TryGetValue(a.EmployeeId, out var name) ? name : a.EmployeeId.ToString(),
+                a.Date.ToString("yyyy-MM-dd"),
+                a.CheckInTime.ToString("yyyy-MM-dd HH:mm:ss"),
+                a.CheckOutTime?.ToString("yyyy-MM-dd HH:mm:ss"),
+                a.Status,
+                a.Remarks
+            });
+
+            return File(csvBytes, "text/csv", $"attendance-{DateTime.UtcNow:yyyyMMdd}.csv");
         }
 
         [HttpPost]

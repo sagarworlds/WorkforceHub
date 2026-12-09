@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
+using EMS.Application.Helpers;
 using EMS.Application.Interfaces;
 using EMS.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -42,6 +44,81 @@ namespace EMS.API.Controllers
 
             var leaves = await _leaveService.GetByEmployeeIdAsync(employeeId);
             return Ok(leaves);
+        }
+
+        [HttpGet("balances/me")]
+        public async Task<ActionResult<IEnumerable<LeaveBalanceDto>>> GetMyBalances([FromQuery] int? year = null)
+        {
+            if (!CurrentUser.UserId.HasValue)
+                return Unauthorized();
+
+            var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
+            if (self == null)
+                return NotFound(new ProblemDetails
+                {
+                    Status = 404,
+                    Title = "Employee profile not found",
+                    Detail = "No employee profile is linked to this user account."
+                });
+
+            var balances = await _leaveService.GetBalancesAsync(self.Id, year);
+            return Ok(balances);
+        }
+
+        [HttpGet("balances/{employeeId:guid}")]
+        public async Task<ActionResult<IEnumerable<LeaveBalanceDto>>> GetBalances(Guid employeeId, [FromQuery] int? year = null)
+        {
+            if (!await CanAccessEmployeeAsync(_employeeService, employeeId))
+                return Forbid();
+
+            var balances = await _leaveService.GetBalancesAsync(employeeId, year);
+            return Ok(balances);
+        }
+
+        [HttpGet("export")]
+        public async Task<IActionResult> ExportCsv([FromQuery] Guid? employeeId = null, [FromQuery] string? status = null)
+        {
+            IEnumerable<LeaveRequestDto> leaves;
+            if (CurrentUser.IsAdmin)
+            {
+                leaves = employeeId.HasValue
+                    ? await _leaveService.GetByEmployeeIdAsync(employeeId.Value)
+                    : await _leaveService.GetAllAsync();
+            }
+            else
+            {
+                if (!CurrentUser.UserId.HasValue)
+                    return Unauthorized();
+
+                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
+                if (self == null)
+                    return Forbid();
+
+                if (employeeId.HasValue && employeeId.Value != self.Id)
+                    return Forbid();
+
+                leaves = await _leaveService.GetByEmployeeIdAsync(self.Id);
+            }
+
+            if (!string.IsNullOrWhiteSpace(status))
+            {
+                leaves = leaves.Where(l => l.Status.Equals(status.Trim(), StringComparison.OrdinalIgnoreCase));
+            }
+
+            var headers = new[] { "Employee", "LeaveType", "StartDate", "EndDate", "TotalDays", "Status", "Reason", "ApprovalDate" };
+            var csvBytes = CsvExporter.BuildCsv(headers, leaves, l => new[]
+            {
+                l.EmployeeName,
+                l.LeaveType,
+                l.StartDate.ToString("yyyy-MM-dd"),
+                l.EndDate.ToString("yyyy-MM-dd"),
+                l.TotalDays.ToString("0.##"),
+                l.Status,
+                l.Reason,
+                l.ApprovalDate?.ToString("yyyy-MM-dd HH:mm")
+            });
+
+            return File(csvBytes, "text/csv", $"leave-requests-{DateTime.UtcNow:yyyyMMdd}.csv");
         }
 
         [HttpPost]

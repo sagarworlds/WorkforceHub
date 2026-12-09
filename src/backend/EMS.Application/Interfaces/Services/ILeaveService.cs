@@ -10,6 +10,7 @@ namespace EMS.Application.Interfaces.Services
         Task<IEnumerable<LeaveRequestDto>> GetAllAsync();
         Task<LeaveRequestDto?> GetByIdAsync(Guid id);
         Task<IEnumerable<LeaveRequestDto>> GetByEmployeeIdAsync(Guid employeeId);
+        Task<IEnumerable<LeaveBalanceDto>> GetBalancesAsync(Guid employeeId, int? year = null);
         Task<int> GetPendingCountAsync();
         Task<LeaveRequestDto> ApplyLeaveAsync(CreateLeaveRequestDto dto);
         Task<bool> UpdateLeaveStatusAsync(Guid id, string status, Guid approvedByUserId);
