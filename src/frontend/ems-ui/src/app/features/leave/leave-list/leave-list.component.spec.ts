@@ -53,6 +53,13 @@ describe('LeaveListComponent', () => {
   it('defaults Admin to Pending Queue and exposes Admin self-service My Requests tab', async () => {
     const mockLeaveService = {
       getAll: () => of(sampleLeaves),
+      getPaged: (_page: number, _pageSize: number, employeeId?: string, status?: string) => {
+        let items = sampleLeaves;
+        if (employeeId) items = items.filter(l => l.employeeId === employeeId);
+        if (status) items = items.filter(l => l.status === status);
+        return of({ items, totalCount: items.length, page: 1, pageSize: 10, totalPages: 1 });
+      },
+      getPendingCount: () => of({ count: sampleLeaves.filter(l => l.status === 'Pending').length }),
       getByEmployee: () => of([]),
       getBalances: () => of([
         { leaveType: 'Casual', year: 2026, annualAllowance: 12, usedDays: 0, pendingDays: 1, remainingDays: 11 }
@@ -102,10 +109,10 @@ describe('LeaveListComponent', () => {
     const comp = fixture.componentInstance;
     expect(comp.adminTab).toBe('queue');
     expect(comp.pendingQueueCount).toBe(2);
-    expect(comp.filteredRecords.map(r => r.id)).toEqual(['leave-1', 'leave-2']);
+    expect(comp.records.map(r => r.id)).toEqual(['leave-1', 'leave-2']);
 
     comp.switchAdminTab('mine');
-    expect(comp.filteredRecords.map(r => r.id)).toEqual(['leave-2']);
+    expect(comp.records.map(r => r.id)).toEqual(['leave-2']);
     expect(comp.canCancel(sampleLeaves[1])).toBe(true);
   });
 });

@@ -24,14 +24,16 @@ This document tracks implementation status across WorkforceHub (EMS).
   - [x] `EMS.Tests` (`xUnit` unit + `WebApplicationFactory` integration tests).
   - [x] Frontend `Vitest` specs (`App`, `AuthService`, `authGuard` / `adminGuard`, `DashboardComponent`).
 
-- [x] **UX & Workflow Enhancements**
+- [x] **UX, Security Hardening, & Workflow Enhancements**
   - [x] Explicit static `EntityMappings` replacing `AutoMapper` (zero security advisories).
   - [x] Admin User Management (`/users`) and self-service Change Password (`/change-password`).
   - [x] Login-account link visibility on Employee Directory and company-wide Pending Leave Queue + Admin self-service tabs.
   - [x] In-app `ToastContainerComponent`, `ConfirmDialogComponent`, and search/filtering + pagination across tables.
-  - [x] Admin Audit Log Viewer (`/audit-logs`), annual Leave Balances (`Casual`, `Sick`, `Earned`, `Maternity`, `Unpaid`), and CSV report exports.
-  - [x] Playwright End-to-End browser tests (`e2e/workforcehub.spec.ts`).
+  - [x] Admin Audit Log Viewer (`/audit-logs`), annual Leave Balances (`Casual`, `Sick`, `Earned`, `Maternity`, `Unpaid`), and CSV report exports with leading-whitespace formula-injection defense.
+  - [x] OWASP Top 10:2021 hardening: invite-code onboarding, environment-scoped seeding (`BootstrapAdmin`), 12-char password complexity, 5-attempt lockout, auth rate limiting, per-request `TokenVersion` revocation, security headers/HSTS/tight CORS, SQL-side audit filtering with `Salary` masking, local fonts, and `HttpOnly; SameSite=Strict` cookies + CSRF validation.
+  - [x] Playwright End-to-End browser tests (`e2e/workforcehub.spec.ts`) and GitHub Actions CI pipeline (`.github/workflows/ci.yml`).
+  - [x] Server-side SQL pagination & filtering across Employees, Leave Requests, Attendance, User Accounts, and Audit Logs.
+  - [x] Short-lived access JWTs with rotating SHA-256 refresh tokens (reuse detection + silent client refresh), configurable SMTP forgot/reset-password + invite emails, forced password-change guard, Admin lockout/unlock UX, and multi-stage non-root Docker + Nginx deployment.
 
 ## Future Enhancements
-- [ ] Server-side cursor/offset pagination for very large datasets.
-- [ ] Refresh token rotation and email-based forgot-password flow.
+- [ ] MFA / TOTP two-factor authentication and optional PostgreSQL provider profile for high-concurrency multi-node clusters.

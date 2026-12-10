@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace EMS.Domain.Entities
 {
@@ -16,8 +17,11 @@ namespace EMS.Domain.Entities
         public int FailedLoginCount { get; set; }
         public DateTime? LockoutEndUtc { get; set; }
         public bool MustChangePassword { get; set; }
+        public string? PasswordResetTokenHash { get; set; }
+        public DateTime? PasswordResetExpiresAt { get; set; }
         public DateTime CreatedDate { get; set; } = DateTime.UtcNow;
 
         public virtual ApplicationRole? Role { get; set; }
+        public virtual ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
     }
 }

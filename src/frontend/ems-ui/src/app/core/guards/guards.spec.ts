@@ -58,4 +58,26 @@ describe('Route Guards', () => {
     const result = TestBed.runInInjectionContext(() => adminGuard(dummyRoute, dummyState));
     expect(result).toBe(true);
   });
+
+  it('guards redirect users with mustChangePassword to /change-password', () => {
+    authService.setSessionForTesting({
+      userId: 'admin-1',
+      userName: 'admin',
+      role: 'Admin',
+      mustChangePassword: true,
+      expiresAtMs: Date.now() + 3600_000
+    });
+
+    const dashState = { url: '/dashboard' } as RouterStateSnapshot;
+    const changePwState = { url: '/change-password' } as RouterStateSnapshot;
+
+    const dashResult = TestBed.runInInjectionContext(() => authGuard(dummyRoute, dashState));
+    expect(router.serializeUrl(dashResult as UrlTree)).toBe('/change-password');
+
+    const adminResult = TestBed.runInInjectionContext(() => adminGuard(dummyRoute, dashState));
+    expect(router.serializeUrl(adminResult as UrlTree)).toBe('/change-password');
+
+    const allowedResult = TestBed.runInInjectionContext(() => authGuard(dummyRoute, changePwState));
+    expect(allowedResult).toBe(true);
+  });
 });

@@ -6,9 +6,9 @@ namespace EMS.Application.Helpers
 {
     public static class InviteCodeHelper
     {
-        public static string GenerateCode()
+        public static string GenerateCode(int byteCount = 16)
         {
-            return Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            return Convert.ToHexString(RandomNumberGenerator.GetBytes(byteCount));
         }
 
         public static string HashCode(string code)

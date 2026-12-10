@@ -8,6 +8,7 @@ namespace EMS.Application.Interfaces.Services
     public interface ILeaveService
     {
         Task<IEnumerable<LeaveRequestDto>> GetAllAsync();
+        Task<PagedResult<LeaveRequestDto>> GetPagedAsync(int page, int pageSize, Guid? employeeId = null, string? status = null, string? search = null);
         Task<LeaveRequestDto?> GetByIdAsync(Guid id);
         Task<IEnumerable<LeaveRequestDto>> GetByEmployeeIdAsync(Guid employeeId);
         Task<IEnumerable<LeaveBalanceDto>> GetBalancesAsync(Guid employeeId, int? year = null);

@@ -1,0 +1,119 @@
+name: WorkforceHub CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  backend:
+    name: Backend Build, Test & Vulnerability Scan
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: 'true'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore EMS.slnx
+
+      - name: Build solution
+        run: dotnet build EMS.slnx --no-restore --configuration Release
+
+      - name: Run xUnit tests
+        run: dotnet test EMS.slnx --no-build --configuration Release --verbosity normal
+
+      - name: Check NuGet package vulnerabilities
+        run: |
+          SCAN_OUT=$(dotnet list EMS.slnx package --vulnerable --include-transitive)
+          echo "$SCAN_OUT"
+          if echo "$SCAN_OUT" | grep -qi "has the following vulnerable packages"; then
+            echo "Vulnerable NuGet packages detected!"
+            exit 1
+          fi
+
+  frontend:
+    name: Frontend Test, Build & Runtime Audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/frontend/ems-ui
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: src/frontend/ems-ui/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Vitest unit tests
+        run: npm test -- --watch=false
+
+      - name: Build Angular production bundle
+        run: npm run build
+
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev
+
+  e2e:
+    name: Playwright End-to-End Tests
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: 'true'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: src/frontend/ems-ui/package-lock.json
+
+      - name: Build API binary for E2E server
+        run: dotnet build src/backend/EMS.API/EMS.API.csproj
+
+      - name: Install frontend dependencies
+        working-directory: src/frontend/ems-ui
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: src/frontend/ems-ui
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E suite
+        working-directory: src/frontend/ems-ui
+        run: npm run test:e2e
+
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: src/frontend/ems-ui/test-results/
+          retention-days: 7

@@ -2,6 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { EmployeeService, Employee, EmployeeInvite } from '../employee.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -22,10 +23,13 @@ export class EmployeeListComponent implements OnInit {
   private router = inject(Router);
 
   employees: Employee[] = [];
+  totalItems = 0;
+  hasLoadedOnce = false;
   searchTerm = '';
   linkFilter = '';
   currentPage = 1;
   readonly pageSize = 10;
+  private loadSub?: Subscription;
 
   isLoading = false;
   errorMessage = '';
@@ -41,50 +45,39 @@ export class EmployeeListComponent implements OnInit {
     this.loadEmployees();
   }
 
-  get filteredEmployees(): Employee[] {
-    const query = this.searchTerm.trim().toLowerCase();
-    return this.employees.filter(emp => {
-      const matchesLink =
-        !this.linkFilter ||
-        (this.linkFilter === 'linked' && !!emp.applicationUserId) ||
-        (this.linkFilter === 'unlinked' && !emp.applicationUserId);
-
-      const fullName = `${emp.firstName} ${emp.lastName}`.toLowerCase();
-      const matchesQuery =
-        !query ||
-        fullName.includes(query) ||
-        emp.email.toLowerCase().includes(query) ||
-        emp.departmentName.toLowerCase().includes(query) ||
-        emp.designationName.toLowerCase().includes(query) ||
-        (emp.linkedUserName?.toLowerCase().includes(query) ?? false);
-
-      return matchesLink && matchesQuery;
-    });
-  }
-
-  get pagedEmployees(): Employee[] {
-    const start = (this.currentPage - 1) * this.pageSize;
-    return this.filteredEmployees.slice(start, start + this.pageSize);
+  get hasActiveFilter(): boolean {
+    return !!(this.searchTerm.trim() || this.linkFilter);
   }
 
   loadEmployees(): void {
+    this.loadSub?.unsubscribe();
     this.isLoading = true;
     this.errorMessage = '';
-    this.employeeService.getEmployees().subscribe({
-      next: (data) => {
-        this.employees = data;
-        this.isLoading = false;
-      },
-      error: (err) => {
-        console.error('Error fetching employees', err);
-        this.errorMessage = err?.error?.detail || 'Failed to load employees. Please try again.';
-        this.isLoading = false;
-      }
-    });
+    this.loadSub = this.employeeService
+      .getEmployeesPaged(this.currentPage, this.pageSize, this.searchTerm, this.linkFilter)
+      .subscribe({
+        next: (res) => {
+          this.employees = res.items;
+          this.totalItems = res.totalCount;
+          this.hasLoadedOnce = true;
+          this.isLoading = false;
+        },
+        error: (err) => {
+          console.error('Error fetching employees', err);
+          this.errorMessage = err?.error?.detail || 'Failed to load employees. Please try again.';
+          this.isLoading = false;
+        }
+      });
   }
 
   onFilterChange(): void {
     this.currentPage = 1;
+    this.loadEmployees();
+  }
+
+  onPageChange(page: number): void {
+    this.currentPage = page;
+    this.loadEmployees();
   }
 
   requestDelete(emp: Employee): void {

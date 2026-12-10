@@ -11,8 +11,17 @@ namespace EMS.API.Middleware
     public class CsrfProtectionMiddleware
     {
         public const string AuthCookieName = "ems_token";
+        public const string RefreshCookieName = "ems_refresh";
         public const string XsrfCookieName = "XSRF-TOKEN";
         public const string XsrfHeaderName = "X-XSRF-TOKEN";
+
+        private static readonly string[] CsrfExemptPaths =
+        {
+            "/api/auth/login",
+            "/api/auth/register",
+            "/api/auth/forgot-password",
+            "/api/auth/reset-password"
+        };
 
         private static readonly string[] UnsafeMethods =
         {
@@ -38,9 +47,20 @@ namespace EMS.API.Middleware
                 .Any(h => !string.IsNullOrWhiteSpace(h) &&
                           h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase));
 
+            var requestPath = context.Request.Path.Value ?? string.Empty;
+            var isExemptPath = CsrfExemptPaths.Any(p =>
+                string.Equals(requestPath, p, StringComparison.OrdinalIgnoreCase));
+
+            var isRefreshCookieCall = !hasBearerHeader &&
+                (string.Equals(requestPath, "/api/auth/refresh", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(requestPath, "/api/auth/logout", StringComparison.OrdinalIgnoreCase)) &&
+                context.Request.Cookies.ContainsKey(RefreshCookieName);
+
             var isCookieAuthenticated = !hasBearerHeader &&
-                (context.User.Identity?.IsAuthenticated ?? false) &&
-                context.Request.Cookies.ContainsKey(AuthCookieName);
+                !isExemptPath &&
+                (((context.User.Identity?.IsAuthenticated ?? false) &&
+                  context.Request.Cookies.ContainsKey(AuthCookieName)) ||
+                 isRefreshCookieCall);
 
             if (isUnsafeMethod && isCookieAuthenticated)
             {

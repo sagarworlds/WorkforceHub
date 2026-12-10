@@ -10,6 +10,10 @@ export const adminGuard: CanActivateFn = () => {
     return router.createUrlTree(['/login']);
   }
 
+  if (authService.mustChangePassword()) {
+    return router.createUrlTree(['/change-password']);
+  }
+
   if (authService.isAdmin()) {
     return true;
   }

@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Configuration;
 
 namespace EMS.API.Controllers
 {
@@ -22,30 +23,42 @@ namespace EMS.API.Controllers
     {
         private const int MaxFailedLoginAttempts = 5;
         private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+        private static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(7);
+        private static readonly TimeSpan PasswordResetLifetime = TimeSpan.FromMinutes(30);
+
         private readonly IGenericRepository<ApplicationUser> _userRepository;
         private readonly IGenericRepository<ApplicationRole> _roleRepository;
         private readonly IGenericRepository<Employee> _employeeRepository;
+        private readonly IGenericRepository<RefreshToken> _refreshTokenRepository;
         private readonly ITokenService _tokenService;
         private readonly IPasswordHasher _passwordHasher;
         private readonly ICurrentUserService _currentUser;
         private readonly ISecurityAuditLogger _securityAuditLogger;
+        private readonly IEmailSender _emailSender;
+        private readonly IConfiguration _configuration;
 
         public AuthController(
             IGenericRepository<ApplicationUser> userRepository,
             IGenericRepository<ApplicationRole> roleRepository,
             IGenericRepository<Employee> employeeRepository,
+            IGenericRepository<RefreshToken> refreshTokenRepository,
             ITokenService tokenService,
             IPasswordHasher passwordHasher,
             ICurrentUserService currentUser,
-            ISecurityAuditLogger securityAuditLogger)
+            ISecurityAuditLogger securityAuditLogger,
+            IEmailSender emailSender,
+            IConfiguration configuration)
         {
             _userRepository = userRepository;
             _roleRepository = roleRepository;
             _employeeRepository = employeeRepository;
+            _refreshTokenRepository = refreshTokenRepository;
             _tokenService = tokenService;
             _passwordHasher = passwordHasher;
             _currentUser = currentUser;
             _securityAuditLogger = securityAuditLogger;
+            _emailSender = emailSender;
+            _configuration = configuration;
         }
 
         [AllowAnonymous]
@@ -92,10 +105,16 @@ namespace EMS.API.Controllers
                     if (lockedNow)
                     {
                         user.LockoutEndUtc = DateTime.UtcNow.Add(LockoutDuration);
+                        user.TokenVersion++;
                     }
 
                     _userRepository.Update(user);
                     await _userRepository.SaveChangesAsync();
+
+                    if (lockedNow)
+                    {
+                        await RevokeUserRefreshTokensAsync(user.Id);
+                    }
 
                     await _securityAuditLogger.LogAsync(
                         "Authentication",
@@ -158,8 +177,7 @@ namespace EMS.API.Controllers
                 });
             }
 
-            var token = _tokenService.GenerateToken(user, role);
-            var expiresAt = DateTime.UtcNow.AddDays(1);
+            var response = await IssueSessionResponseAsync(user, role, useCookie);
             await _securityAuditLogger.LogAsync(
                 "Authentication",
                 "LoginSuccess",
@@ -167,20 +185,115 @@ namespace EMS.API.Controllers
                 user.Id.ToString(),
                 new { userName = user.UserName, role = role.Name, cookieMode = useCookie });
 
-            if (useCookie)
+            return Ok(response);
+        }
+
+        [AllowAnonymous]
+        [EnableRateLimiting("auth")]
+        [HttpPost("refresh")]
+        public async Task<ActionResult<AuthResponseDto>> Refresh(
+            [FromBody] RefreshTokenRequestDto? dto = null,
+            [FromQuery] bool useCookie = false)
+        {
+            var hasCookie = Request.Cookies.TryGetValue(CsrfProtectionMiddleware.RefreshCookieName, out var cookieRefreshToken) &&
+                !string.IsNullOrWhiteSpace(cookieRefreshToken);
+
+            var rawToken = hasCookie ? cookieRefreshToken : dto?.RefreshToken;
+            if (string.IsNullOrWhiteSpace(rawToken))
             {
-                IssueAuthCookies(token, expiresAt);
+                return Unauthorized(new ProblemDetails
+                {
+                    Status = 401,
+                    Title = "Invalid refresh token",
+                    Detail = "Refresh token is missing."
+                });
             }
 
-            return Ok(new AuthResponseDto
+            var tokenHash = InviteCodeHelper.HashCode(rawToken);
+            var stored = (await _refreshTokenRepository.FindAsync(t => t.TokenHash == tokenHash)).FirstOrDefault();
+            if (stored == null)
             {
-                Token = useCookie ? null : token,
-                UserId = user.Id,
-                UserName = user.UserName,
-                Role = role.Name,
-                ExpiresAt = expiresAt,
-                MustChangePassword = user.MustChangePassword
-            });
+                if (hasCookie) ClearAuthCookies();
+                return Unauthorized(new ProblemDetails
+                {
+                    Status = 401,
+                    Title = "Invalid refresh token",
+                    Detail = "Refresh token is invalid."
+                });
+            }
+
+            if (stored.RevokedAt.HasValue)
+            {
+                // Reuse of an already rotated/revoked token triggers full session revocation
+                await RevokeUserRefreshTokensAsync(stored.UserId);
+                var compromisedUser = await _userRepository.GetByIdAsync(stored.UserId);
+                if (compromisedUser != null)
+                {
+                    compromisedUser.TokenVersion++;
+                    _userRepository.Update(compromisedUser);
+                    await _userRepository.SaveChangesAsync();
+                }
+
+                await _securityAuditLogger.LogAsync(
+                    "Authentication",
+                    "RefreshTokenReuseDetected",
+                    stored.UserId,
+                    stored.UserId.ToString());
+
+                if (hasCookie) ClearAuthCookies();
+                return Unauthorized(new ProblemDetails
+                {
+                    Status = 401,
+                    Title = "Session revoked",
+                    Detail = "Refresh token reuse detected. Please sign in again."
+                });
+            }
+
+            if (stored.ExpiresAt <= DateTime.UtcNow)
+            {
+                if (hasCookie) ClearAuthCookies();
+                return Unauthorized(new ProblemDetails
+                {
+                    Status = 401,
+                    Title = "Refresh token expired",
+                    Detail = "Refresh token has expired. Please sign in again."
+                });
+            }
+
+            var user = await _userRepository.GetByIdAsync(stored.UserId);
+            if (user == null || !user.IsActive)
+            {
+                if (hasCookie) ClearAuthCookies();
+                return Unauthorized(new ProblemDetails
+                {
+                    Status = 401,
+                    Title = "Account inactive",
+                    Detail = "User account is inactive or missing."
+                });
+            }
+
+            var role = await _roleRepository.GetByIdAsync(user.RoleId ?? Guid.Empty);
+            if (role == null)
+            {
+                return Unauthorized(new ProblemDetails
+                {
+                    Status = 401,
+                    Title = "Invalid account configuration",
+                    Detail = "User has no assigned role."
+                });
+            }
+
+            var cookieMode = useCookie || hasCookie;
+            var response = await IssueSessionResponseAsync(user, role, cookieMode, stored);
+
+            await _securityAuditLogger.LogAsync(
+                "Authentication",
+                "TokenRefreshed",
+                user.Id,
+                user.Id.ToString(),
+                new { cookieMode });
+
+            return Ok(response);
         }
 
         [AllowAnonymous]
@@ -189,20 +302,28 @@ namespace EMS.API.Controllers
         {
             if (!(User.Identity?.IsAuthenticated ?? false) || !_currentUser.UserId.HasValue)
             {
-                return Ok(new { authenticated = false });
+                var hasRefreshCookie = Request.Cookies.TryGetValue(CsrfProtectionMiddleware.RefreshCookieName, out var rawRefresh) &&
+                    !string.IsNullOrWhiteSpace(rawRefresh);
+
+                if (hasRefreshCookie && !Request.Cookies.ContainsKey(CsrfProtectionMiddleware.XsrfCookieName))
+                {
+                    SetXsrfCookie(DateTimeOffset.UtcNow.Add(RefreshTokenLifetime));
+                }
+
+                return Ok(new { authenticated = false, canRefresh = hasRefreshCookie });
             }
 
             var user = await _userRepository.GetByIdAsync(_currentUser.UserId.Value);
             if (user == null || !user.IsActive)
             {
                 ClearAuthCookies();
-                return Ok(new { authenticated = false });
+                return Ok(new { authenticated = false, canRefresh = false });
             }
 
             if (Request.Cookies.ContainsKey(CsrfProtectionMiddleware.AuthCookieName) &&
                 !Request.Cookies.ContainsKey(CsrfProtectionMiddleware.XsrfCookieName))
             {
-                SetXsrfCookie(DateTimeOffset.UtcNow.AddDays(1));
+                SetXsrfCookie(DateTimeOffset.UtcNow.Add(RefreshTokenLifetime));
             }
 
             return Ok(new
@@ -219,9 +340,19 @@ namespace EMS.API.Controllers
         [HttpPost("logout")]
         public async Task<IActionResult> Logout()
         {
-            if (_currentUser.UserId.HasValue)
+            var userId = _currentUser.UserId;
+            if (!userId.HasValue &&
+                Request.Cookies.TryGetValue(CsrfProtectionMiddleware.RefreshCookieName, out var rawRefresh) &&
+                !string.IsNullOrWhiteSpace(rawRefresh))
             {
-                var user = await _userRepository.GetByIdAsync(_currentUser.UserId.Value);
+                var hash = InviteCodeHelper.HashCode(rawRefresh);
+                var token = (await _refreshTokenRepository.FindAsync(t => t.TokenHash == hash)).FirstOrDefault();
+                userId = token?.UserId;
+            }
+
+            if (userId.HasValue)
+            {
+                var user = await _userRepository.GetByIdAsync(userId.Value);
                 if (user != null)
                 {
                     user.TokenVersion++;
@@ -229,15 +360,101 @@ namespace EMS.API.Controllers
                     await _userRepository.SaveChangesAsync();
                 }
 
+                await RevokeUserRefreshTokensAsync(userId.Value);
+
                 await _securityAuditLogger.LogAsync(
                     "Authentication",
                     "Logout",
-                    _currentUser.UserId,
-                    _currentUser.UserId.Value.ToString());
+                    userId,
+                    userId.Value.ToString());
             }
 
             ClearAuthCookies();
             return NoContent();
+        }
+
+        [AllowAnonymous]
+        [EnableRateLimiting("auth")]
+        [HttpPost("forgot-password")]
+        public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto dto)
+        {
+            var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+            var user = (await _userRepository.FindAsync(u => u.Email.ToLower() == normalizedEmail))
+                .FirstOrDefault();
+
+            if (user != null && user.IsActive)
+            {
+                var resetCode = InviteCodeHelper.GenerateCode(16);
+                user.PasswordResetTokenHash = InviteCodeHelper.HashCode(resetCode);
+                user.PasswordResetExpiresAt = DateTime.UtcNow.Add(PasswordResetLifetime);
+                _userRepository.Update(user);
+                await _userRepository.SaveChangesAsync();
+
+                var baseUrl = _configuration["Email:FrontendBaseUrl"]?.TrimEnd('/');
+                var resetHint = !string.IsNullOrWhiteSpace(baseUrl)
+                    ? $"{baseUrl}/reset-password?email={Uri.EscapeDataString(user.Email)}&token={Uri.EscapeDataString(resetCode)}"
+                    : resetCode;
+
+                await _emailSender.SendAsync(
+                    user.Email,
+                    "WorkforceHub Password Reset",
+                    $"Hello {user.FullName},\n\nUse the following password reset token within 30 minutes:\n\n{resetCode}\n\nReset link: {resetHint}");
+
+                await _securityAuditLogger.LogAsync(
+                    "Authentication",
+                    "PasswordResetRequested",
+                    user.Id,
+                    user.Id.ToString());
+            }
+
+            return Ok(new
+            {
+                message = "If an active account exists for that email address, password reset instructions have been sent."
+            });
+        }
+
+        [AllowAnonymous]
+        [EnableRateLimiting("auth")]
+        [HttpPost("reset-password")]
+        public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto dto)
+        {
+            var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+            var user = (await _userRepository.FindAsync(u => u.Email.ToLower() == normalizedEmail))
+                .FirstOrDefault();
+
+            if (user == null ||
+                !user.IsActive ||
+                !InviteCodeHelper.VerifyCode(dto.Token, user.PasswordResetTokenHash, user.PasswordResetExpiresAt))
+            {
+                await _securityAuditLogger.LogAsync(
+                    "Authentication",
+                    "PasswordResetRejected",
+                    user?.Id,
+                    normalizedEmail);
+
+                throw new BusinessRuleException("Invalid or expired password reset token.");
+            }
+
+            user.PasswordHash = _passwordHasher.HashPassword(dto.NewPassword);
+            user.PasswordResetTokenHash = null;
+            user.PasswordResetExpiresAt = null;
+            user.MustChangePassword = false;
+            user.FailedLoginCount = 0;
+            user.LockoutEndUtc = null;
+            user.TokenVersion++;
+            _userRepository.Update(user);
+            await _userRepository.SaveChangesAsync();
+
+            await RevokeUserRefreshTokensAsync(user.Id);
+
+            await _securityAuditLogger.LogAsync(
+                "Authentication",
+                "PasswordResetCompleted",
+                user.Id,
+                user.Id.ToString());
+
+            ClearAuthCookies();
+            return Ok(new { message = "Password has been reset successfully. You may now sign in." });
         }
 
         [AllowAnonymous]
@@ -293,6 +510,8 @@ namespace EMS.API.Controllers
             _userRepository.Update(user);
             await _userRepository.SaveChangesAsync();
 
+            await RevokeUserRefreshTokensAsync(user.Id);
+
             await _securityAuditLogger.LogAsync(
                 "Authentication",
                 "PasswordChanged",
@@ -313,18 +532,100 @@ namespace EMS.API.Controllers
         public async Task<ActionResult> GetUsers()
         {
             var users = (await _userRepository.GetAllAsync()).OrderBy(u => u.UserName).ToList();
-            var roles = (await _roleRepository.GetAllAsync()).ToDictionary(r => r.Id, r => r.Name);
-            var employees = (await _employeeRepository.GetAllAsync())
-                .Where(e => e.ApplicationUserId.HasValue)
-                .GroupBy(e => e.ApplicationUserId!.Value)
-                .ToDictionary(g => g.Key, g => g.First());
+            var result = await MapUserSummariesAsync(users);
+            return Ok(result);
+        }
 
-            var result = users.Select(u =>
+        [Authorize(Roles = "Admin")]
+        [HttpGet("users/paged")]
+        public async Task<ActionResult<PagedResult<UserSummaryDto>>> GetUsersPaged(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10,
+            [FromQuery] string? search = null,
+            [FromQuery] string? role = null)
+        {
+            var searchText = string.IsNullOrWhiteSpace(search) ? null : search.Trim().ToLowerInvariant();
+            var roleText = string.IsNullOrWhiteSpace(role) ? null : role.Trim().ToLowerInvariant();
+
+            Guid? matchingRoleId = null;
+            if (roleText != null)
+            {
+                var matchedRole = (await _roleRepository.FindAsync(r => r.Name.ToLower() == roleText)).FirstOrDefault();
+                if (matchedRole == null)
+                {
+                    return Ok(new PagedResult<UserSummaryDto>
+                    {
+                        Items = Array.Empty<UserSummaryDto>(),
+                        TotalCount = 0,
+                        Page = Math.Max(1, page),
+                        PageSize = Math.Clamp(pageSize, 1, 100)
+                    });
+                }
+                matchingRoleId = matchedRole.Id;
+            }
+
+            List<Guid> linkedEmployeeUserIds = new();
+            if (searchText != null)
+            {
+                linkedEmployeeUserIds = (await _employeeRepository.QueryAsync(q =>
+                    q.Where(e =>
+                        e.ApplicationUserId != null &&
+                        (e.FirstName + " " + e.LastName).ToLower().Contains(searchText))))
+                    .Select(e => e.ApplicationUserId!.Value)
+                    .Distinct()
+                    .ToList();
+            }
+
+            var (items, totalCount) = await _userRepository.GetPagedAsync(
+                page,
+                pageSize,
+                q =>
+                {
+                    if (matchingRoleId.HasValue)
+                        q = q.Where(u => u.RoleId == matchingRoleId.Value);
+
+                    if (searchText != null)
+                    {
+                        q = q.Where(u =>
+                            u.UserName.ToLower().Contains(searchText) ||
+                            u.Email.ToLower().Contains(searchText) ||
+                            u.FullName.ToLower().Contains(searchText) ||
+                            linkedEmployeeUserIds.Contains(u.Id));
+                    }
+
+                    return q;
+                },
+                q => q.OrderBy(u => u.UserName));
+
+            var summaries = await MapUserSummariesAsync(items);
+            return Ok(new PagedResult<UserSummaryDto>
+            {
+                Items = summaries,
+                TotalCount = totalCount,
+                Page = Math.Max(1, page),
+                PageSize = Math.Clamp(pageSize, 1, 100)
+            });
+        }
+
+        private async Task<List<UserSummaryDto>> MapUserSummariesAsync(IReadOnlyCollection<ApplicationUser> users)
+        {
+            var roles = (await _roleRepository.GetAllAsync()).ToDictionary(r => r.Id, r => r.Name);
+            var userIds = users.Select(u => u.Id).ToList();
+            var employees = userIds.Count > 0
+                ? (await _employeeRepository.FindAsync(e =>
+                    e.ApplicationUserId.HasValue && userIds.Contains(e.ApplicationUserId.Value)))
+                    .GroupBy(e => e.ApplicationUserId!.Value)
+                    .ToDictionary(g => g.Key, g => g.First())
+                : new Dictionary<Guid, Employee>();
+
+            var nowUtc = DateTime.UtcNow;
+            return users.Select(u =>
             {
                 string roleName = u.RoleId.HasValue && roles.TryGetValue(u.RoleId.Value, out var rName)
                     ? rName
                     : "Unassigned";
                 employees.TryGetValue(u.Id, out var linkedEmp);
+                var isLockedOut = u.LockoutEndUtc.HasValue && u.LockoutEndUtc.Value > nowUtc;
 
                 return new UserSummaryDto
                 {
@@ -334,13 +635,13 @@ namespace EMS.API.Controllers
                     FullName = u.FullName,
                     Role = roleName,
                     IsActive = u.IsActive,
+                    IsLockedOut = isLockedOut,
+                    LockoutEndUtc = isLockedOut ? u.LockoutEndUtc : null,
                     CreatedDate = u.CreatedDate,
                     LinkedEmployeeId = linkedEmp?.Id,
                     LinkedEmployeeName = linkedEmp != null ? $"{linkedEmp.FirstName} {linkedEmp.LastName}".Trim() : null
                 };
             }).ToList();
-
-            return Ok(result);
         }
 
         [Authorize(Roles = "Admin")]
@@ -390,6 +691,11 @@ namespace EMS.API.Controllers
             }
             _userRepository.Update(user);
             await _userRepository.SaveChangesAsync();
+
+            if (!dto.IsActive)
+            {
+                await RevokeUserRefreshTokensAsync(user.Id);
+            }
 
             return NoContent();
         }
@@ -497,7 +803,80 @@ namespace EMS.API.Controllers
             return user;
         }
 
-        private void IssueAuthCookies(string jwt, DateTimeOffset expiresAt)
+        private async Task<AuthResponseDto> IssueSessionResponseAsync(
+            ApplicationUser user,
+            ApplicationRole role,
+            bool useCookie,
+            RefreshToken? rotatedFrom = null)
+        {
+            var accessToken = _tokenService.GenerateToken(user, role);
+            var accessMinutes = int.TryParse(_configuration["Jwt:AccessTokenMinutes"], out var mins) && mins > 0
+                ? mins
+                : 15;
+            var accessExpiresAt = DateTime.UtcNow.AddMinutes(accessMinutes);
+            var refreshExpiresAt = DateTime.UtcNow.Add(RefreshTokenLifetime);
+
+            var rawRefreshToken = InviteCodeHelper.GenerateCode(32);
+            var newRefreshHash = InviteCodeHelper.HashCode(rawRefreshToken);
+
+            if (rotatedFrom != null)
+            {
+                rotatedFrom.RevokedAt = DateTime.UtcNow;
+                rotatedFrom.ReplacedByTokenHash = newRefreshHash;
+                _refreshTokenRepository.Update(rotatedFrom);
+            }
+
+            await _refreshTokenRepository.AddAsync(new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = user.Id,
+                TokenHash = newRefreshHash,
+                CreatedAt = DateTime.UtcNow,
+                ExpiresAt = refreshExpiresAt,
+                CreatedByIp = _currentUser.IpAddress
+            });
+            await _refreshTokenRepository.SaveChangesAsync();
+
+            if (useCookie)
+            {
+                IssueAuthCookies(accessToken, accessExpiresAt, rawRefreshToken, refreshExpiresAt);
+            }
+
+            return new AuthResponseDto
+            {
+                Token = useCookie ? null : accessToken,
+                RefreshToken = useCookie ? null : rawRefreshToken,
+                UserId = user.Id,
+                UserName = user.UserName,
+                Role = role.Name,
+                ExpiresAt = accessExpiresAt,
+                MustChangePassword = user.MustChangePassword
+            };
+        }
+
+        private async Task RevokeUserRefreshTokensAsync(Guid userId)
+        {
+            var activeTokens = (await _refreshTokenRepository.FindAsync(t =>
+                t.UserId == userId && t.RevokedAt == null)).ToList();
+
+            if (activeTokens.Count == 0)
+                return;
+
+            var now = DateTime.UtcNow;
+            foreach (var token in activeTokens)
+            {
+                token.RevokedAt = now;
+                _refreshTokenRepository.Update(token);
+            }
+
+            await _refreshTokenRepository.SaveChangesAsync();
+        }
+
+        private void IssueAuthCookies(
+            string jwt,
+            DateTimeOffset accessExpiresAt,
+            string refreshToken,
+            DateTimeOffset refreshExpiresAt)
         {
             Response.Cookies.Append(
                 CsrfProtectionMiddleware.AuthCookieName,
@@ -508,10 +887,22 @@ namespace EMS.API.Controllers
                     Secure = Request.IsHttps,
                     SameSite = SameSiteMode.Strict,
                     Path = "/",
-                    Expires = expiresAt
+                    Expires = accessExpiresAt
                 });
 
-            SetXsrfCookie(expiresAt);
+            Response.Cookies.Append(
+                CsrfProtectionMiddleware.RefreshCookieName,
+                refreshToken,
+                new CookieOptions
+                {
+                    HttpOnly = true,
+                    Secure = Request.IsHttps,
+                    SameSite = SameSiteMode.Strict,
+                    Path = "/api/Auth",
+                    Expires = refreshExpiresAt
+                });
+
+            SetXsrfCookie(refreshExpiresAt);
         }
 
         private void SetXsrfCookie(DateTimeOffset expiresAt)
@@ -532,14 +923,30 @@ namespace EMS.API.Controllers
 
         private void ClearAuthCookies()
         {
-            var deleteOptions = new CookieOptions
-            {
-                Path = "/",
-                Secure = Request.IsHttps,
-                SameSite = SameSiteMode.Strict
-            };
-            Response.Cookies.Delete(CsrfProtectionMiddleware.AuthCookieName, deleteOptions);
-            Response.Cookies.Delete(CsrfProtectionMiddleware.XsrfCookieName, deleteOptions);
+            Response.Cookies.Delete(
+                CsrfProtectionMiddleware.AuthCookieName,
+                new CookieOptions
+                {
+                    Path = "/",
+                    Secure = Request.IsHttps,
+                    SameSite = SameSiteMode.Strict
+                });
+            Response.Cookies.Delete(
+                CsrfProtectionMiddleware.RefreshCookieName,
+                new CookieOptions
+                {
+                    Path = "/api/Auth",
+                    Secure = Request.IsHttps,
+                    SameSite = SameSiteMode.Strict
+                });
+            Response.Cookies.Delete(
+                CsrfProtectionMiddleware.XsrfCookieName,
+                new CookieOptions
+                {
+                    Path = "/",
+                    Secure = Request.IsHttps,
+                    SameSite = SameSiteMode.Strict
+                });
         }
     }
 }

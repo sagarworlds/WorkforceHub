@@ -1,6 +1,7 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Subscription } from 'rxjs';
 import { UserService, UserSummary } from '../user.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -20,10 +21,12 @@ export class UserManagementComponent implements OnInit {
   private fb = inject(FormBuilder);
 
   users: UserSummary[] = [];
+  totalItems = 0;
   searchTerm = '';
   roleFilter = '';
   currentPage = 1;
   readonly pageSize = 10;
+  private loadSub?: Subscription;
 
   isLoading = false;
   isCreating = false;
@@ -46,41 +49,33 @@ export class UserManagementComponent implements OnInit {
     this.loadUsers();
   }
 
-  get filteredUsers(): UserSummary[] {
-    const query = this.searchTerm.trim().toLowerCase();
-    return this.users.filter(u => {
-      const matchesRole = !this.roleFilter || u.role === this.roleFilter;
-      const matchesQuery = !query ||
-        u.userName.toLowerCase().includes(query) ||
-        u.email.toLowerCase().includes(query) ||
-        u.fullName.toLowerCase().includes(query) ||
-        (u.linkedEmployeeName?.toLowerCase().includes(query) ?? false);
-      return matchesRole && matchesQuery;
-    });
-  }
-
-  get pagedUsers(): UserSummary[] {
-    const start = (this.currentPage - 1) * this.pageSize;
-    return this.filteredUsers.slice(start, start + this.pageSize);
-  }
-
   loadUsers(): void {
+    this.loadSub?.unsubscribe();
     this.isLoading = true;
     this.errorMessage = '';
-    this.userService.getUsers().subscribe({
-      next: (data) => {
-        this.users = data;
-        this.isLoading = false;
-      },
-      error: (err) => {
-        this.errorMessage = err?.error?.detail || 'Failed to load user accounts.';
-        this.isLoading = false;
-      }
-    });
+    this.loadSub = this.userService
+      .getUsersPaged(this.currentPage, this.pageSize, this.searchTerm, this.roleFilter)
+      .subscribe({
+        next: (res) => {
+          this.users = res.items;
+          this.totalItems = res.totalCount;
+          this.isLoading = false;
+        },
+        error: (err) => {
+          this.errorMessage = err?.error?.detail || 'Failed to load user accounts.';
+          this.isLoading = false;
+        }
+      });
   }
 
   onFilterChange(): void {
     this.currentPage = 1;
+    this.loadUsers();
+  }
+
+  onPageChange(page: number): void {
+    this.currentPage = page;
+    this.loadUsers();
   }
 
   toggleCreateForm(): void {
@@ -117,10 +112,28 @@ export class UserManagementComponent implements OnInit {
     this.userService.updateUserStatus(user.id, nextActive).subscribe({
       next: () => {
         user.isActive = nextActive;
+        if (nextActive) {
+          user.isLockedOut = false;
+          user.lockoutEndUtc = null;
+        }
         this.toastService.showSuccess(`User '${user.userName}' marked ${nextActive ? 'Active' : 'Inactive'}.`);
       },
       error: (err) => {
         this.toastService.showError(err?.error?.detail || 'Failed to update user status.');
+      }
+    });
+  }
+
+  unlockUser(user: UserSummary): void {
+    this.userService.updateUserStatus(user.id, true).subscribe({
+      next: () => {
+        user.isActive = true;
+        user.isLockedOut = false;
+        user.lockoutEndUtc = null;
+        this.toastService.showSuccess(`Account '${user.userName}' unlocked.`);
+      },
+      error: (err) => {
+        this.toastService.showError(err?.error?.detail || 'Failed to unlock user account.');
       }
     });
   }

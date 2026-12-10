@@ -11,7 +11,7 @@
   </div>
 
   <div class="card" style="padding: 0; overflow: hidden;">
-    <div class="filter-bar" *ngIf="!isLoading && !errorMessage && employees.length > 0">
+    <div class="filter-bar" *ngIf="!errorMessage && (hasLoadedOnce || totalItems > 0 || hasActiveFilter)">
       <input
         type="search"
         [(ngModel)]="searchTerm"
@@ -39,14 +39,14 @@
     </div>
 
     <!-- Empty State -->
-    <div *ngIf="!isLoading && !errorMessage && filteredEmployees.length === 0" class="state-container">
+    <div *ngIf="!isLoading && !errorMessage && employees.length === 0" class="state-container">
       <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted); margin-bottom: 1rem;"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-      <p>{{ employees.length === 0 ? 'No employees found in the directory.' : 'No employees match the current filters.' }}</p>
-      <button *ngIf="isAdmin && employees.length === 0" class="btn btn-primary" style="margin-top: 1rem;" routerLink="/employees/new">Add First Employee</button>
+      <p>{{ !hasActiveFilter ? 'No employees found in the directory.' : 'No employees match the current filters.' }}</p>
+      <button *ngIf="isAdmin && !hasActiveFilter" class="btn btn-primary" style="margin-top: 1rem;" routerLink="/employees/new">Add First Employee</button>
     </div>
 
     <!-- Table -->
-    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && pagedEmployees.length > 0">
+    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && employees.length > 0">
       <table>
         <thead>
           <tr>
@@ -61,7 +61,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let emp of pagedEmployees">
+          <tr *ngFor="let emp of employees">
             <td>
               <div style="font-weight: 600; color: var(--text-main);">
                 {{ emp.firstName }} {{ emp.lastName }}
@@ -115,10 +115,10 @@
 
     <app-pagination
       *ngIf="!isLoading && !errorMessage"
-      [totalItems]="filteredEmployees.length"
+      [totalItems]="totalItems"
       [currentPage]="currentPage"
       [pageSize]="pageSize"
-      (pageChange)="currentPage = $event"
+      (pageChange)="onPageChange($event)"
     ></app-pagination>
   </div>
 </div>

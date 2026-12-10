@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+**/bin
+**/obj
+**/.angular
+**/.vs
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/*.db-journal
+logs/
+.git
+.github
+test-results/
+playwright-report/

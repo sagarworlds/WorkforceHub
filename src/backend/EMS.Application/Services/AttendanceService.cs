@@ -35,6 +35,49 @@ namespace EMS.Application.Services
                 .ToList();
         }
 
+        public async Task<PagedResult<AttendanceDto>> GetPagedAsync(
+            int page,
+            int pageSize,
+            Guid? employeeId = null,
+            string? status = null)
+        {
+            var statusFilter = string.IsNullOrWhiteSpace(status) ? null : status.Trim().ToLowerInvariant();
+
+            var (items, totalCount) = await _repository.GetPagedAsync(
+                page,
+                pageSize,
+                q =>
+                {
+                    if (employeeId.HasValue)
+                        q = q.Where(a => a.EmployeeId == employeeId.Value);
+
+                    if (statusFilter != null)
+                        q = q.Where(a => a.Status.ToLower() == statusFilter);
+
+                    return q;
+                },
+                q => q.OrderByDescending(a => a.Date).ThenByDescending(a => a.CheckInTime));
+
+            return new PagedResult<AttendanceDto>
+            {
+                Items = items.Select(a => a.ToDto()).ToList(),
+                TotalCount = totalCount,
+                Page = Math.Max(1, page),
+                PageSize = Math.Clamp(pageSize, 1, 100)
+            };
+        }
+
+        public async Task<AttendanceDto?> GetTodayByEmployeeIdAsync(Guid employeeId)
+        {
+            var today = DateTime.Now.Date;
+            var matches = await _repository.QueryAsync(q =>
+                q.Where(a => a.EmployeeId == employeeId && a.Date >= today && a.Date < today.AddDays(1))
+                 .OrderByDescending(a => a.CheckInTime)
+                 .Take(1));
+
+            return matches.FirstOrDefault()?.ToDto();
+        }
+
         public async Task<AttendanceDto?> GetByIdAsync(Guid id)
         {
             var attendance = await _repository.GetByIdAsync(id);

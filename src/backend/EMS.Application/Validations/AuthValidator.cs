@@ -115,4 +115,33 @@ namespace EMS.Application.Validations
                 .WithMessage("New password must be different from your current password.");
         }
     }
+
+    public class ForgotPasswordDtoValidator : AbstractValidator<ForgotPasswordDto>
+    {
+        public ForgotPasswordDtoValidator()
+        {
+            RuleFor(x => x.Email)
+                .NotEmpty()
+                .EmailAddress()
+                .MaximumLength(255);
+        }
+    }
+
+    public class ResetPasswordDtoValidator : AbstractValidator<ResetPasswordDto>
+    {
+        public ResetPasswordDtoValidator()
+        {
+            RuleFor(x => x.Email)
+                .NotEmpty()
+                .EmailAddress()
+                .MaximumLength(255);
+
+            RuleFor(x => x.Token)
+                .NotEmpty()
+                .MaximumLength(128);
+
+            RuleFor(x => x.NewPassword)
+                .ApplyStrongPasswordRules("New password");
+        }
+    }
 }

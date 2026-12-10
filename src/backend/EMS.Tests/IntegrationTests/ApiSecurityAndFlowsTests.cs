@@ -716,6 +716,194 @@ namespace EMS.Tests.IntegrationTests
             Assert.Equal(HttpStatusCode.Unauthorized, reuseResp.StatusCode);
         }
 
+        [Fact]
+        public async Task ServerSidePagination_EnforcesFiltering_Permissions_AndPageCounts()
+        {
+            var adminToken = await LoginAsync("admin", "Admin123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+            var deptResp = await _client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto { Name = "PagingDept" });
+            var dept = await deptResp.Content.ReadFromJsonAsync<DepartmentDto>();
+            var desigResp = await _client.PostAsJsonAsync("/api/Designations", new CreateDesignationDto { Name = "PagingDesig" });
+            var desig = await desigResp.Content.ReadFromJsonAsync<DesignationDto>();
+
+            var emp1Resp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Alpha",
+                LastName = "One",
+                Email = "user1@ems.com",
+                Phone = "555-1001",
+                DateOfBirth = new DateTime(1992, 1, 1),
+                Gender = "Male",
+                DateOfJoining = new DateTime(2024, 1, 1),
+                DepartmentId = dept!.Id,
+                DesignationId = desig!.Id,
+                Salary = 5000
+            });
+            var emp1 = await emp1Resp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            var emp2Resp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Beta",
+                LastName = "Two",
+                Email = "user2@ems.com",
+                Phone = "555-1002",
+                DateOfBirth = new DateTime(1993, 2, 2),
+                Gender = "Female",
+                DateOfJoining = new DateTime(2024, 2, 2),
+                DepartmentId = dept.Id,
+                DesignationId = desig.Id,
+                Salary = 5500
+            });
+            var emp2 = await emp2Resp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            // Employees paged + search filter
+            var empPage1 = await _client.GetFromJsonAsync<PagedResult<EmployeeDto>>("/api/Employees/paged?page=1&pageSize=1");
+            Assert.NotNull(empPage1);
+            Assert.Equal(2, empPage1!.TotalCount);
+            Assert.Equal(2, empPage1.TotalPages);
+            Assert.Single(empPage1.Items);
+
+            var empSearch = await _client.GetFromJsonAsync<PagedResult<EmployeeDto>>("/api/Employees/paged?page=1&pageSize=10&search=Beta");
+            Assert.Single(empSearch!.Items);
+            Assert.Equal(emp2!.Id, empSearch.Items[0].Id);
+
+            // Users paged + role filter
+            var adminUsersPage = await _client.GetFromJsonAsync<PagedResult<UserSummaryDto>>("/api/Auth/users/paged?page=1&pageSize=10&role=Admin");
+            Assert.Single(adminUsersPage!.Items);
+            Assert.Equal("admin", adminUsersPage.Items[0].UserName);
+
+            // Employee user1 paged leaves/attendance + IDOR enforcement on employeeId query
+            var user1Token = await LoginAsync("user1", "User123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", user1Token);
+
+            await _client.PostAsJsonAsync("/api/Attendance", new CreateAttendanceDto { EmployeeId = emp1!.Id, Remarks = "Paged Shift" });
+            await _client.PostAsJsonAsync("/api/LeaveRequests", new CreateLeaveRequestDto
+            {
+                EmployeeId = emp1.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(2027, 6, 1),
+                EndDate = new DateTime(2027, 6, 2),
+                TotalDays = 2,
+                Reason = "Paged leave"
+            });
+
+            var ownAttPage = await _client.GetFromJsonAsync<PagedResult<AttendanceDto>>("/api/Attendance/paged?page=1&pageSize=5");
+            Assert.Equal(1, ownAttPage!.TotalCount);
+
+            var ownLeavePage = await _client.GetFromJsonAsync<PagedResult<LeaveRequestDto>>("/api/LeaveRequests/paged?page=1&pageSize=5&status=Pending");
+            Assert.Equal(1, ownLeavePage!.TotalCount);
+
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.GetAsync($"/api/Attendance/paged?employeeId={emp2.Id}")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.GetAsync($"/api/LeaveRequests/paged?employeeId={emp2.Id}")).StatusCode);
+        }
+
+        [Fact]
+        public async Task RefreshTokenRotation_ReuseDetection_And_ForgotPasswordReset_Work()
+        {
+            var sentEmails = new List<(string To, string Subject, string Body)>();
+            using var emailFactory = _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services =>
+                {
+                    services.AddSingleton<EMS.Application.Interfaces.Services.IEmailSender>(
+                        new RecordingEmailSender(sentEmails));
+                });
+            });
+            using var client = emailFactory.CreateClient();
+
+            // 1. Login returns short-lived access token (~15m) + rotating refresh token
+            var loginResp = await client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            {
+                Username = "user1",
+                Password = "User123!"
+            });
+            loginResp.EnsureSuccessStatusCode();
+            var loginAuth = await loginResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+            Assert.NotNull(loginAuth?.Token);
+            Assert.NotNull(loginAuth?.RefreshToken);
+            Assert.True(loginAuth!.ExpiresAt <= DateTime.UtcNow.AddMinutes(20));
+
+            // 2. Rotate refresh token -> succeeds and returns new pair
+            var refreshResp = await client.PostAsJsonAsync("/api/Auth/refresh", new RefreshTokenRequestDto
+            {
+                RefreshToken = loginAuth.RefreshToken
+            });
+            refreshResp.EnsureSuccessStatusCode();
+            var rotatedAuth = await refreshResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+            Assert.NotEqual(loginAuth.RefreshToken, rotatedAuth!.RefreshToken);
+
+            // 3. Replaying already-used refresh token -> 401 AND revokes all user sessions
+            var reuseResp = await client.PostAsJsonAsync("/api/Auth/refresh", new RefreshTokenRequestDto
+            {
+                RefreshToken = loginAuth.RefreshToken
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, reuseResp.StatusCode);
+
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", rotatedAuth.Token);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/Dashboard/summary")).StatusCode);
+            client.DefaultRequestHeaders.Authorization = null;
+
+            // 4. Forgot-password returns generic 200 OK even for unknown emails, and dispatches token for real users
+            var unknownForgot = await client.PostAsJsonAsync("/api/Auth/forgot-password", new ForgotPasswordDto
+            {
+                Email = "nobody@ems.com"
+            });
+            Assert.Equal(HttpStatusCode.OK, unknownForgot.StatusCode);
+            Assert.Empty(sentEmails);
+
+            var realForgot = await client.PostAsJsonAsync("/api/Auth/forgot-password", new ForgotPasswordDto
+            {
+                Email = "user1@ems.com"
+            });
+            Assert.Equal(HttpStatusCode.OK, realForgot.StatusCode);
+            Assert.Single(sentEmails);
+
+            var bodyLines = sentEmails[0].Body.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            var resetTokenLine = Array.Find(bodyLines, line => line.Length == 32 && line.All(char.IsLetterOrDigit));
+            Assert.False(string.IsNullOrWhiteSpace(resetTokenLine));
+
+            // 5. Reset-password rotates password and clears token (replay fails)
+            var resetResp = await client.PostAsJsonAsync("/api/Auth/reset-password", new ResetPasswordDto
+            {
+                Email = "user1@ems.com",
+                Token = resetTokenLine!,
+                NewPassword = "ResetStrongPass#2026"
+            });
+            Assert.Equal(HttpStatusCode.OK, resetResp.StatusCode);
+
+            var replayReset = await client.PostAsJsonAsync("/api/Auth/reset-password", new ResetPasswordDto
+            {
+                Email = "user1@ems.com",
+                Token = resetTokenLine!,
+                NewPassword = "AnotherStrongPass#2026"
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, replayReset.StatusCode);
+
+            var newLoginResp = await client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            {
+                Username = "user1",
+                Password = "ResetStrongPass#2026"
+            });
+            Assert.Equal(HttpStatusCode.OK, newLoginResp.StatusCode);
+        }
+
+        private sealed class RecordingEmailSender : EMS.Application.Interfaces.Services.IEmailSender
+        {
+            private readonly List<(string To, string Subject, string Body)> _messages;
+
+            public RecordingEmailSender(List<(string To, string Subject, string Body)> messages)
+            {
+                _messages = messages;
+            }
+
+            public Task SendAsync(string toEmail, string subject, string body, System.Threading.CancellationToken cancellationToken = default)
+            {
+                _messages.Add((toEmail, subject, body));
+                return Task.CompletedTask;
+            }
+        }
+
         private async Task<string> LoginAsync(string username, string password)
         {
             var resp = await _client.PostAsJsonAsync("/api/Auth/login", new LoginDto

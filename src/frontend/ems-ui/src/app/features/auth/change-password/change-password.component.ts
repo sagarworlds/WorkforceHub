@@ -23,9 +23,11 @@ export class ChangePasswordComponent implements OnInit {
   passwordForm!: FormGroup;
   isSubmitting = false;
   errorMessage = '';
+  isForcedRotation = false;
   readonly passwordHint = STRONG_PASSWORD_HINT;
 
   ngOnInit(): void {
+    this.isForcedRotation = this.authService.mustChangePassword();
     this.passwordForm = this.fb.group({
       currentPassword: ['', [Validators.required]],
       newPassword: ['', [Validators.required, strongPasswordValidator()]],

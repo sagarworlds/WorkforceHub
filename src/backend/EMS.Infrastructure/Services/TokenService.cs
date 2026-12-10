@@ -40,11 +40,15 @@ namespace EMS.Infrastructure.Services
                 new Claim("ver", user.TokenVersion.ToString())
             };
 
+            var accessMinutes = int.TryParse(_configuration["Jwt:AccessTokenMinutes"], out var mins) && mins > 0
+                ? mins
+                : 15;
+
             var token = new JwtSecurityToken(
                 issuer: _configuration["Jwt:Issuer"],
                 audience: _configuration["Jwt:Audience"],
                 claims: claims,
-                expires: DateTime.UtcNow.AddDays(1),
+                expires: DateTime.UtcNow.AddMinutes(accessMinutes),
                 signingCredentials: creds
             );
 

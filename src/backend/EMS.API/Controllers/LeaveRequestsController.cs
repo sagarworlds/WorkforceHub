@@ -39,6 +39,42 @@ namespace EMS.API.Controllers
             return Ok(leaves);
         }
 
+        [HttpGet("paged")]
+        public async Task<ActionResult<PagedResult<LeaveRequestDto>>> GetPaged(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10,
+            [FromQuery] Guid? employeeId = null,
+            [FromQuery] string? status = null,
+            [FromQuery] string? search = null)
+        {
+            Guid? effectiveEmployeeId = employeeId;
+            if (!CurrentUser.IsAdmin)
+            {
+                if (!CurrentUser.UserId.HasValue)
+                    return Unauthorized();
+
+                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
+                if (self == null)
+                    return Forbid();
+
+                if (employeeId.HasValue && employeeId.Value != self.Id)
+                    return Forbid();
+
+                effectiveEmployeeId = self.Id;
+            }
+
+            var result = await _leaveService.GetPagedAsync(page, pageSize, effectiveEmployeeId, status, search);
+            return Ok(result);
+        }
+
+        [HttpGet("pending-count")]
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<object>> GetPendingCount()
+        {
+            var count = await _leaveService.GetPendingCountAsync();
+            return Ok(new { count });
+        }
+
         [HttpGet("employee/{employeeId:guid}")]
         public async Task<ActionResult<IEnumerable<LeaveRequestDto>>> GetByEmployee(Guid employeeId)
         {

@@ -41,6 +41,43 @@ namespace EMS.API.Controllers
             return Ok(attendance);
         }
 
+        [HttpGet("paged")]
+        public async Task<ActionResult<PagedResult<AttendanceDto>>> GetPaged(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10,
+            [FromQuery] Guid? employeeId = null,
+            [FromQuery] string? status = null)
+        {
+            Guid? effectiveEmployeeId = employeeId;
+            if (!CurrentUser.IsAdmin)
+            {
+                if (!CurrentUser.UserId.HasValue)
+                    return Unauthorized();
+
+                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
+                if (self == null)
+                    return Forbid();
+
+                if (employeeId.HasValue && employeeId.Value != self.Id)
+                    return Forbid();
+
+                effectiveEmployeeId = self.Id;
+            }
+
+            var result = await _attendanceService.GetPagedAsync(page, pageSize, effectiveEmployeeId, status);
+            return Ok(result);
+        }
+
+        [HttpGet("today/{employeeId:guid}")]
+        public async Task<ActionResult<AttendanceDto?>> GetToday(Guid employeeId)
+        {
+            if (!await CanAccessEmployeeAsync(_employeeService, employeeId))
+                return Forbid();
+
+            var today = await _attendanceService.GetTodayByEmployeeIdAsync(employeeId);
+            return Ok(today);
+        }
+
         [HttpGet("export")]
         public async Task<IActionResult> ExportCsv([FromQuery] Guid? employeeId = null)
         {

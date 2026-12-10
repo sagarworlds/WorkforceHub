@@ -4,10 +4,10 @@
 The frontend uses Angular **Standalone Components** organized by `core`, `layout`, and `features` under `src/frontend/ems-ui/src/app`.
 
 ### Core Services, Guards, & Interceptors
-- **`ApiService`**: Central HTTP wrapper around `HttpClient` using `environment.apiUrl`.
-- **`AuthService`**: Handles `/login`, `/register`, token storage, JWT claim decoding, and `exp` expiration checking.
-- **`authGuard` / `adminGuard`**: Protect authenticated routes and admin-only management routes (`/employees*`, `/departments/new|edit`, `/designations/new|edit`).
-- **`authInterceptor`**: Attaches `Authorization: Bearer <token>` and logs out to `/login` on `401 Unauthorized`.
+- **`ApiService`**: Central HTTP wrapper around `HttpClient` using `environment.apiUrl` (relative `/api` via `proxy.conf.json` in dev/e2e and reverse proxy in production).
+- **`AuthService`**: Manages cookie-backed login (`?useCookie=true`), `/register` (with optional `inviteCode`), `GET /api/Auth/session` hydration via `provideAppInitializer`, `/api/Auth/logout`, and an in-memory Angular `signal` session (no JWTs in `localStorage`).
+- **`authGuard` / `adminGuard`**: Protect authenticated routes and admin-only management routes (`/employees*`, `/departments/new|edit`, `/designations/new|edit`, `/users`, `/audit-logs`).
+- **`authInterceptor`**: Attaches `withCredentials: true` (alongside `withXsrfConfiguration` for `X-XSRF-TOKEN`) and clears session to `/login` on `401 Unauthorized`.
 
 ### Feature Structure
 Each module lives under `src/app/features/<feature-name>` with a dedicated service and standalone components:

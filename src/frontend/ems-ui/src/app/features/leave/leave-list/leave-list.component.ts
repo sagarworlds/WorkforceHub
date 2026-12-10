@@ -2,7 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { catchError, forkJoin, of } from 'rxjs';
+import { catchError, forkJoin, of, Subscription } from 'rxjs';
 import { LeaveService, LeaveRequest, LeaveBalance, UpdateLeaveStatus } from '../leave.service';
 import { EmployeeService, Employee } from '../../employees/employee.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -25,10 +25,12 @@ export class LeaveListComponent implements OnInit {
   private toastService = inject(ToastService);
 
   records: LeaveRequest[] = [];
-  allCompanyRecords: LeaveRequest[] = [];
+  totalItems = 0;
+  pendingQueueCount = 0;
   employees: Employee[] = [];
   selfEmployee: Employee | null = null;
   balances: LeaveBalance[] = [];
+  private loadSub?: Subscription;
 
   isAdmin = false;
   adminTab: 'queue' | 'all' | 'mine' = 'queue';
@@ -54,63 +56,21 @@ export class LeaveListComponent implements OnInit {
     }
   }
 
-  get pendingQueueCount(): number {
-    return this.allCompanyRecords.filter(r => r.status === 'Pending').length;
-  }
-
-  get filteredRecords(): LeaveRequest[] {
-    let source = this.records;
-    if (this.isAdmin && this.adminTab === 'queue') {
-      source = this.allCompanyRecords.filter(r => r.status === 'Pending');
-    } else if (this.isAdmin && this.adminTab === 'all') {
-      source = this.selectedEmployeeId
-        ? this.allCompanyRecords.filter(r => r.employeeId === this.selectedEmployeeId)
-        : this.allCompanyRecords;
-    }
-
-    const query = this.searchTerm.trim().toLowerCase();
-    return source.filter(rec => {
-      const matchesStatus = !this.statusFilter || rec.status === this.statusFilter;
-      const matchesQuery =
-        !query ||
-        rec.leaveType.toLowerCase().includes(query) ||
-        rec.reason.toLowerCase().includes(query) ||
-        (rec.employeeName?.toLowerCase().includes(query) ?? false);
-      return matchesStatus && matchesQuery;
-    });
-  }
-
-  get pagedRecords(): LeaveRequest[] {
-    const start = (this.currentPage - 1) * this.pageSize;
-    return this.filteredRecords.slice(start, start + this.pageSize);
-  }
-
   loadAdminData(): void {
     this.isLoading = true;
     this.errorMessage = '';
 
     forkJoin({
-      leaves: this.leaveService.getAll(),
       emps: this.employeeService.getEmployees(),
-      self: this.employeeService.getMe().pipe(catchError(() => of(null)))
+      self: this.employeeService.getMe().pipe(catchError(() => of(null))),
+      pending: this.leaveService.getPendingCount().pipe(catchError(() => of({ count: 0 })))
     }).subscribe({
-      next: ({ leaves, emps, self }) => {
-        this.allCompanyRecords = leaves;
+      next: ({ emps, self, pending }) => {
         this.employees = emps;
         this.selfEmployee = self;
-        if (this.adminTab === 'mine') {
-          this.records = self ? leaves.filter(l => l.employeeId === self.id) : [];
-          if (self) {
-            this.loadBalances(self.id);
-          } else {
-            this.balances = [];
-          }
-        } else if (this.adminTab === 'all' && this.selectedEmployeeId) {
-          this.loadBalances(this.selectedEmployeeId);
-        } else {
-          this.balances = [];
-        }
-        this.isLoading = false;
+        this.pendingQueueCount = pending.count;
+        this.syncBalancesForCurrentView();
+        this.loadLeavesPage();
       },
       error: (err) => {
         console.error('Failed to load leave directory', err);
@@ -126,8 +86,8 @@ export class LeaveListComponent implements OnInit {
     this.employeeService.getMe().subscribe({
       next: (emp) => {
         this.selfEmployee = emp;
-        this.loadLeaveRecords(emp.id);
         this.loadBalances(emp.id);
+        this.loadLeavesPage();
       },
       error: (err) => {
         console.error('Failed to load self profile', err);
@@ -137,20 +97,77 @@ export class LeaveListComponent implements OnInit {
     });
   }
 
-  loadLeaveRecords(employeeId: string): void {
+  loadLeavesPage(): void {
+    if (this.isAdmin && this.adminTab === 'mine' && !this.selfEmployee) {
+      this.records = [];
+      this.totalItems = 0;
+      this.isLoading = false;
+      return;
+    }
+
+    if (!this.isAdmin && !this.selfEmployee) {
+      this.records = [];
+      this.totalItems = 0;
+      this.isLoading = false;
+      return;
+    }
+
+    this.loadSub?.unsubscribe();
     this.isLoading = true;
     this.errorMessage = '';
-    this.leaveService.getByEmployee(employeeId).subscribe({
-      next: (data) => {
-        this.records = data;
-        this.isLoading = false;
-      },
-      error: (err) => {
-        console.error('Failed to load leave history', err);
-        this.errorMessage = err?.error?.detail || 'Failed to load leave records.';
-        this.isLoading = false;
+
+    const targetEmployeeId = this.isAdmin
+      ? (this.adminTab === 'mine'
+          ? this.selfEmployee?.id
+          : (this.adminTab === 'all' ? this.selectedEmployeeId || undefined : undefined))
+      : this.selfEmployee?.id;
+
+    const effectiveStatus = this.isAdmin && this.adminTab === 'queue'
+      ? 'Pending'
+      : (this.statusFilter || undefined);
+
+    this.loadSub = this.leaveService
+      .getPaged(this.currentPage, this.pageSize, targetEmployeeId, effectiveStatus, this.searchTerm)
+      .subscribe({
+        next: (res) => {
+          this.records = res.items;
+          this.totalItems = res.totalCount;
+          if (this.isAdmin && this.adminTab === 'queue' && !this.searchTerm.trim()) {
+            this.pendingQueueCount = res.totalCount;
+          }
+          this.isLoading = false;
+        },
+        error: (err) => {
+          console.error('Failed to load leave records', err);
+          this.errorMessage = err?.error?.detail || 'Failed to load leave records.';
+          this.isLoading = false;
+        }
+      });
+  }
+
+  private refreshPendingCount(): void {
+    if (!this.isAdmin) return;
+    this.leaveService.getPendingCount().pipe(catchError(() => of({ count: this.pendingQueueCount }))).subscribe({
+      next: (res) => {
+        this.pendingQueueCount = res.count;
       }
     });
+  }
+
+  private syncBalancesForCurrentView(): void {
+    if (this.isAdmin && this.adminTab === 'mine') {
+      if (this.selfEmployee) {
+        this.loadBalances(this.selfEmployee.id);
+      } else {
+        this.balances = [];
+      }
+    } else if (this.isAdmin && this.adminTab === 'all' && this.selectedEmployeeId) {
+      this.loadBalances(this.selectedEmployeeId);
+    } else if (!this.isAdmin && this.selfEmployee) {
+      this.loadBalances(this.selfEmployee.id);
+    } else {
+      this.balances = [];
+    }
   }
 
   loadBalances(employeeId: string): void {
@@ -169,31 +186,21 @@ export class LeaveListComponent implements OnInit {
     this.adminTab = tab;
     this.currentPage = 1;
     this.statusFilter = '';
-    if (tab === 'mine') {
-      this.records = this.selfEmployee
-        ? this.allCompanyRecords.filter(l => l.employeeId === this.selfEmployee!.id)
-        : [];
-      if (this.selfEmployee) {
-        this.loadBalances(this.selfEmployee.id);
-      } else {
-        this.balances = [];
-      }
-    } else if (tab === 'all' && this.selectedEmployeeId) {
-      this.loadBalances(this.selectedEmployeeId);
-    } else {
-      this.balances = [];
-    }
+    this.syncBalancesForCurrentView();
+    this.loadLeavesPage();
   }
 
   onFilterChange(): void {
     this.currentPage = 1;
     if (this.isAdmin && this.adminTab === 'all') {
-      if (this.selectedEmployeeId) {
-        this.loadBalances(this.selectedEmployeeId);
-      } else {
-        this.balances = [];
-      }
+      this.syncBalancesForCurrentView();
     }
+    this.loadLeavesPage();
+  }
+
+  onPageChange(page: number): void {
+    this.currentPage = page;
+    this.loadLeavesPage();
   }
 
   exportCsv(): void {
@@ -234,7 +241,8 @@ export class LeaveListComponent implements OnInit {
       next: () => {
         this.isActionLoading = false;
         this.toastService.showSuccess(`Leave request ${status.toLowerCase()}.`);
-        this.loadAdminData();
+        this.refreshPendingCount();
+        this.loadLeavesPage();
       },
       error: (err) => {
         this.isActionLoading = false;
@@ -261,12 +269,9 @@ export class LeaveListComponent implements OnInit {
         this.isActionLoading = false;
         this.pendingCancelLeave = null;
         this.toastService.showSuccess('Leave request cancelled.');
-        if (this.isAdmin) {
-          this.loadAdminData();
-        } else if (this.selfEmployee) {
-          this.loadLeaveRecords(this.selfEmployee.id);
-          this.loadBalances(this.selfEmployee.id);
-        }
+        this.refreshPendingCount();
+        this.syncBalancesForCurrentView();
+        this.loadLeavesPage();
       },
       error: (err) => {
         this.isActionLoading = false;

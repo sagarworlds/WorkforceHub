@@ -30,6 +30,7 @@ namespace EMS.Infrastructure.Persistence
         public DbSet<ApplicationUser> Users { get; set; } = null!;
         public DbSet<ApplicationRole> Roles { get; set; } = null!;
         public DbSet<AuditLog> AuditLogs { get; set; } = null!;
+        public DbSet<RefreshToken> RefreshTokens { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -102,10 +103,26 @@ namespace EMS.Infrastructure.Persistence
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.UserName).IsRequired().HasMaxLength(100);
                 entity.Property(e => e.Email).IsRequired().HasMaxLength(255);
+                entity.Property(e => e.PasswordResetTokenHash).HasMaxLength(128);
 
                 entity.HasOne(u => u.Role)
                       .WithMany(r => r.Users)
                       .HasForeignKey(u => u.RoleId);
+            });
+
+            // RefreshToken
+            modelBuilder.Entity<RefreshToken>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.TokenHash).IsRequired().HasMaxLength(128);
+                entity.Property(e => e.ReplacedByTokenHash).HasMaxLength(128);
+                entity.Property(e => e.CreatedByIp).HasMaxLength(64);
+                entity.HasIndex(e => e.TokenHash).IsUnique();
+
+                entity.HasOne(r => r.User)
+                      .WithMany(u => u.RefreshTokens)
+                      .HasForeignKey(r => r.UserId)
+                      .OnDelete(DeleteBehavior.Cascade);
             });
 
             // AuditLog
@@ -120,7 +137,7 @@ namespace EMS.Infrastructure.Persistence
         public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             var entries = ChangeTracker.Entries()
-                .Where(e => e.Entity is not AuditLog &&
+                .Where(e => e.Entity is not AuditLog && e.Entity is not RefreshToken &&
                     (e.State == EntityState.Added || e.State == EntityState.Modified || e.State == EntityState.Deleted))
                 .ToList();
 
@@ -187,6 +204,7 @@ namespace EMS.Infrastructure.Persistence
                 var name = prop.Metadata.Name;
                 if (string.Equals(name, "PasswordHash", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(name, "InviteTokenHash", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "PasswordResetTokenHash", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(name, "Salary", StringComparison.OrdinalIgnoreCase))
                 {
                     dict[name] = "[REDACTED]";

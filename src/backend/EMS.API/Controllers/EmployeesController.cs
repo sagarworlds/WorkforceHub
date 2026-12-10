@@ -6,6 +6,7 @@ using EMS.Application.Interfaces;
 using EMS.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 
 namespace EMS.API.Controllers
 {
@@ -16,15 +17,21 @@ namespace EMS.API.Controllers
     {
         private readonly IEmployeeService _employeeService;
         private readonly ISecurityAuditLogger _securityAuditLogger;
+        private readonly IEmailSender _emailSender;
+        private readonly ILogger<EmployeesController> _logger;
 
         public EmployeesController(
             IEmployeeService employeeService,
             ICurrentUserService currentUser,
-            ISecurityAuditLogger securityAuditLogger)
+            ISecurityAuditLogger securityAuditLogger,
+            IEmailSender emailSender,
+            ILogger<EmployeesController> logger)
             : base(currentUser)
         {
             _employeeService = employeeService;
             _securityAuditLogger = securityAuditLogger;
+            _emailSender = emailSender;
+            _logger = logger;
         }
 
         [HttpGet]
@@ -33,6 +40,18 @@ namespace EMS.API.Controllers
         {
             var employees = await _employeeService.GetAllAsync();
             return Ok(employees);
+        }
+
+        [HttpGet("paged")]
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<PagedResult<EmployeeDto>>> GetPaged(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10,
+            [FromQuery] string? search = null,
+            [FromQuery] string? linked = null)
+        {
+            var result = await _employeeService.GetPagedAsync(page, pageSize, search, linked);
+            return Ok(result);
         }
 
         [HttpGet("me")]
@@ -84,6 +103,19 @@ namespace EMS.API.Controllers
                 CurrentUser.UserId,
                 id.ToString(),
                 new { email = invite.Email });
+
+            try
+            {
+                await _emailSender.SendAsync(
+                    invite.Email,
+                    "WorkforceHub Employee Invitation Code",
+                    $"Hello {invite.EmployeeName},\n\nUse this single-use invitation code when registering your WorkforceHub account:\n\n{invite.InviteCode}\n\nThis code expires on {invite.ExpiresAt:u}.");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send invitation email to {Email}", invite.Email);
+            }
+
             return Ok(invite);
         }
 

@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
+import { PagedResult } from '../../core/models/paged-result.model';
 import { environment } from '../../../environments/environment';
 
 export interface LeaveRequest {
@@ -50,6 +51,27 @@ export class LeaveService {
 
   getAll(): Observable<LeaveRequest[]> {
     return this.api.getAll<LeaveRequest>(this.endpoint);
+  }
+
+  getPaged(
+    page: number,
+    pageSize: number,
+    employeeId?: string,
+    status?: string,
+    search?: string
+  ): Observable<PagedResult<LeaveRequest>> {
+    let params = new HttpParams()
+      .set('page', page.toString())
+      .set('pageSize', pageSize.toString());
+    if (employeeId) params = params.set('employeeId', employeeId);
+    if (status?.trim()) params = params.set('status', status.trim());
+    if (search?.trim()) params = params.set('search', search.trim());
+
+    return this.http.get<PagedResult<LeaveRequest>>(`${environment.apiUrl}/${this.endpoint}/paged`, { params });
+  }
+
+  getPendingCount(): Observable<{ count: number }> {
+    return this.api.get<{ count: number }>(`${this.endpoint}/pending-count`);
   }
 
   getByEmployee(employeeId: string): Observable<LeaveRequest[]> {

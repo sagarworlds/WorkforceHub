@@ -18,16 +18,16 @@ Contains business logic, contracts, DTOs, mappings, and validation rules:
 
 ### 3. Infrastructure Layer (`EMS.Infrastructure`)
 Handles persistence, migrations, security primitives, and JWT generation:
-- **Persistence**: `ApplicationDbContext` (SQLite + populated `AuditLogs` with password redaction) and `DatabaseInitializer` (auto-migrations, password hash upgrades, email linking backfill)
-- **Repositories**: `GenericRepository<T>`
-- **Security & Tokens**: `Pbkdf2PasswordHasher` (PBKDF2-SHA256) and `TokenService`
+- **Persistence**: `ApplicationDbContext` (SQLite + populated `AuditLogs` redacting `PasswordHash`, `InviteTokenHash`, and `Salary`) and `DatabaseInitializer` (auto-migrations, password hash upgrades, Development-only demo seeding, and `BootstrapAdmin` non-Development initialization)
+- **Repositories**: `GenericRepository<T>` with SQL-pushed `QueryAsync`
+- **Security & Tokens**: `Pbkdf2PasswordHasher` (PBKDF2-SHA256), `TokenService` (with `ver` `TokenVersion`), and `SecurityAuditLogger`
 
 ### 4. API Layer (`EMS.API`)
 - **Controllers**: `AuthController`, `EmployeesController`, `DepartmentsController`, `DesignationsController`, `AttendanceController`, `LeaveRequestsController`, `DashboardController`, `AuditLogsController`
-- **Cross-Cutting**: `ValidationFilter`, `ExceptionHandlingMiddleware` (`ProblemDetails`), `CurrentUserService`, Serilog, CORS (`AllowedFrontend`), JWT Bearer auth, and Swagger
+- **Cross-Cutting**: `ValidationFilter`, `ExceptionHandlingMiddleware` (`ProblemDetails`), `SecurityHeadersMiddleware`, `CsrfProtectionMiddleware`, `CurrentUserService`, Serilog, CORS (`AllowedFrontend`), rate limiting (`auth`), HSTS, JWT auth (`HttpOnly` cookie + `Bearer` fallback) with `OnTokenValidated` revocation check, and Development Swagger
 
 ## Authentication & Authorization Flow
-1. User logs in via `POST /api/Auth/login` or registers as an `Employee` via `POST /api/Auth/register`.
-2. `Pbkdf2PasswordHasher` verifies the salted hash; `TokenService` issues a signed JWT.
-3. Angular stores the token, validates expiration (`exp`) on client checks, attaches `Authorization: Bearer <token>` via `authInterceptor`, and redirects on `401`.
-4. Backend `JwtBearer` middleware validates the token; controllers enforce `[Authorize]`, `[Authorize(Roles = "Admin")]`, and employee-ownership checks.
+1. User logs in via `POST /api/Auth/login` (`?useCookie=true` for SPA) or registers via `POST /api/Auth/register` (requiring an Admin-generated single-use `InviteCode` to link to an unlinked employee profile).
+2. `Pbkdf2PasswordHasher` verifies the salted hash (with 5-attempt lockout & rate limiting); `TokenService` issues a signed JWT containing `TokenVersion` (`ver`).
+3. Browser SPA stores zero tokens in `localStorage`: `AuthController` issues `HttpOnly; SameSite=Strict` `ems_token` and readable `XSRF-TOKEN` cookies, while Angular hydrates an in-memory signal via `GET /api/Auth/session`, sends credentials + `X-XSRF-TOKEN`, and redirects on `401`.
+4. Backend validates JWT signatures + per-request `IsActive` & `TokenVersion` in `OnTokenValidated`, checks `X-XSRF-TOKEN` in `CsrfProtectionMiddleware` for cookie-authenticated writes, and enforces `[Authorize]`, `[Authorize(Roles = "Admin")]`, and employee-ownership checks.

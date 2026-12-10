@@ -1,6 +1,9 @@
 import { Injectable } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { ApiService } from '../../core/services/api.service';
 import { Observable } from 'rxjs';
+import { PagedResult } from '../../core/models/paged-result.model';
+import { environment } from '../../../environments/environment';
 
 export interface Employee {
   id: string;
@@ -69,10 +72,25 @@ export interface EmployeeInvite {
 export class EmployeeService {
   private endpoint = 'api/Employees';
 
-  constructor(private api: ApiService) {}
+  constructor(private api: ApiService, private http: HttpClient) {}
 
   getEmployees(): Observable<Employee[]> {
     return this.api.getAll<Employee>(this.endpoint);
+  }
+
+  getEmployeesPaged(
+    page: number,
+    pageSize: number,
+    search?: string,
+    linked?: string
+  ): Observable<PagedResult<Employee>> {
+    let params = new HttpParams()
+      .set('page', page.toString())
+      .set('pageSize', pageSize.toString());
+    if (search?.trim()) params = params.set('search', search.trim());
+    if (linked?.trim()) params = params.set('linked', linked.trim());
+
+    return this.http.get<PagedResult<Employee>>(`${environment.apiUrl}/${this.endpoint}/paged`, { params });
   }
 
   getEmployeeById(id: string): Observable<Employee> {

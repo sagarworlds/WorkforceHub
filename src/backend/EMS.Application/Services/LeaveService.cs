@@ -47,6 +47,58 @@ namespace EMS.Application.Services
             }).ToList();
         }
 
+        public async Task<PagedResult<LeaveRequestDto>> GetPagedAsync(
+            int page,
+            int pageSize,
+            Guid? employeeId = null,
+            string? status = null,
+            string? search = null)
+        {
+            var statusFilter = string.IsNullOrWhiteSpace(status) ? null : status.Trim().ToLowerInvariant();
+            var searchFilter = string.IsNullOrWhiteSpace(search) ? null : search.Trim().ToLowerInvariant();
+
+            var (items, totalCount) = await _repository.GetPagedAsync(
+                page,
+                pageSize,
+                q =>
+                {
+                    if (employeeId.HasValue)
+                        q = q.Where(l => l.EmployeeId == employeeId.Value);
+
+                    if (statusFilter != null)
+                        q = q.Where(l => l.Status.ToLower() == statusFilter);
+
+                    if (searchFilter != null)
+                    {
+                        q = q.Where(l =>
+                            l.LeaveType.ToLower().Contains(searchFilter) ||
+                            l.Reason.ToLower().Contains(searchFilter) ||
+                            (l.Employee.FirstName + " " + l.Employee.LastName).ToLower().Contains(searchFilter));
+                    }
+
+                    return q;
+                },
+                q => q.OrderByDescending(l => l.StartDate).ThenByDescending(l => l.CreatedDate));
+
+            var empIds = items.Select(l => l.EmployeeId).Distinct().ToList();
+            var employees = empIds.Count > 0
+                ? (await _employeeRepository.FindAsync(e => empIds.Contains(e.Id)))
+                    .ToDictionary(e => e.Id, e => $"{e.FirstName} {e.LastName}".Trim())
+                : new Dictionary<Guid, string>();
+
+            return new PagedResult<LeaveRequestDto>
+            {
+                Items = items.Select(l =>
+                {
+                    employees.TryGetValue(l.EmployeeId, out var empName);
+                    return l.ToDto(empName);
+                }).ToList(),
+                TotalCount = totalCount,
+                Page = Math.Max(1, page),
+                PageSize = Math.Clamp(pageSize, 1, 100)
+            };
+        }
+
         public async Task<LeaveRequestDto?> GetByIdAsync(Guid id)
         {
             var leave = await _repository.GetByIdAsync(id);

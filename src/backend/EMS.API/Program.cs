@@ -67,6 +67,7 @@ builder.Services.AddScoped<ILeaveService, LeaveService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<ISecurityAuditLogger, SecurityAuditLogger>();
+builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 
 // FluentValidation
@@ -93,6 +94,7 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
+            ClockSkew = TimeSpan.FromSeconds(30),
             ValidIssuer = config["Jwt:Issuer"],
             ValidAudience = config["Jwt:Audience"],
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key))
@@ -204,6 +206,11 @@ if (app.Configuration.GetValue<bool>("ForwardedHeaders:Enabled"))
             }
         }
     }
+    if (app.Configuration.GetValue<bool>("ForwardedHeaders:TrustDockerBridge"))
+    {
+        forwardedOptions.KnownIPNetworks.Clear();
+        forwardedOptions.KnownProxies.Clear();
+    }
     app.UseForwardedHeaders(forwardedOptions);
 }
 
@@ -218,7 +225,10 @@ if (app.Environment.IsDevelopment())
 else
 {
     app.UseHsts();
-    app.UseHttpsRedirection();
+    if (app.Configuration.GetValue<bool?>("HttpsRedirection:Enabled") ?? true)
+    {
+        app.UseHttpsRedirection();
+    }
 }
 
 // CORS must be called before UseRateLimiter/UseAuthentication/UseAuthorization
@@ -228,6 +238,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<CsrfProtectionMiddleware>();
 app.UseAuthorization();
+app.MapGet("/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
 app.MapControllers();
 
 app.Run();

@@ -39,6 +39,31 @@ namespace EMS.Infrastructure.Repositories
             return await transform(_dbSet.AsNoTracking()).ToListAsync();
         }
 
+        public async Task<(List<T> Items, int TotalCount)> GetPagedAsync(
+            int page,
+            int pageSize,
+            Func<IQueryable<T>, IQueryable<T>>? filter = null,
+            Func<IQueryable<T>, IOrderedQueryable<T>>? orderBy = null)
+        {
+            var safePage = Math.Max(1, page);
+            var safeSize = Math.Clamp(pageSize, 1, 100);
+
+            var query = _dbSet.AsNoTracking();
+            if (filter != null)
+            {
+                query = filter(query);
+            }
+
+            var totalCount = await query.CountAsync();
+            var orderedQuery = orderBy != null ? orderBy(query) : query;
+            var items = await orderedQuery
+                .Skip((safePage - 1) * safeSize)
+                .Take(safeSize)
+                .ToListAsync();
+
+            return (items, totalCount);
+        }
+
         public async Task AddAsync(T entity)
         {
             await _dbSet.AddAsync(entity);

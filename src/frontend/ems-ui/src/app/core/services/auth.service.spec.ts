@@ -84,4 +84,25 @@ describe('AuthService', () => {
     expect(logoutReq.request.withCredentials).toBe(true);
     logoutReq.flush(null);
   });
+
+  it('should silently refresh session during initSession when canRefresh is true', () => {
+    service.initSession().subscribe();
+
+    const sessionReq = httpMock.expectOne(r => r.url.endsWith('/api/Auth/session'));
+    sessionReq.flush({ authenticated: false, canRefresh: true });
+
+    const refreshReq = httpMock.expectOne(r => r.url.endsWith('/api/Auth/refresh?useCookie=true'));
+    expect(refreshReq.request.method).toBe('POST');
+    expect(refreshReq.request.withCredentials).toBe(true);
+    refreshReq.flush({
+      token: null,
+      refreshToken: null,
+      userId: 'user-123',
+      userName: 'admin',
+      role: 'Admin'
+    });
+
+    expect(service.isAuthenticated()).toBe(true);
+    expect(service.getUserName()).toBe('admin');
+  });
 });

@@ -1,7 +1,7 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { catchError, forkJoin, of } from 'rxjs';
+import { catchError, forkJoin, of, Subscription } from 'rxjs';
 import { AttendanceService, Attendance, CreateAttendance, UpdateAttendance } from '../attendance.service';
 import { EmployeeService, Employee } from '../../employees/employee.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -23,6 +23,7 @@ export class AttendanceListComponent implements OnInit {
   private toastService = inject(ToastService);
 
   records: Attendance[] = [];
+  totalItems = 0;
   employees: Employee[] = [];
   selfEmployeeId: string | null = null;
   selectedEmployeeId = '';
@@ -30,6 +31,7 @@ export class AttendanceListComponent implements OnInit {
   statusFilter = '';
   currentPage = 1;
   readonly pageSize = 10;
+  private loadSub?: Subscription;
 
   isLoading = false;
   isActionLoading = false;
@@ -49,16 +51,6 @@ export class AttendanceListComponent implements OnInit {
     } else {
       this.loadSelfEmployee();
     }
-  }
-
-  get filteredRecords(): Attendance[] {
-    if (!this.statusFilter) return this.records;
-    return this.records.filter(r => r.status === this.statusFilter);
-  }
-
-  get pagedRecords(): Attendance[] {
-    const start = (this.currentPage - 1) * this.pageSize;
-    return this.filteredRecords.slice(start, start + this.pageSize);
   }
 
   loadAllEmployees(): void {
@@ -115,6 +107,16 @@ export class AttendanceListComponent implements OnInit {
 
   onFilterChange(): void {
     this.currentPage = 1;
+    if (this.selectedEmployeeId) {
+      this.loadAttendanceRecords(this.selectedEmployeeId, false);
+    }
+  }
+
+  onPageChange(page: number): void {
+    this.currentPage = page;
+    if (this.selectedEmployeeId) {
+      this.loadAttendanceRecords(this.selectedEmployeeId, false);
+    }
   }
 
   exportCsv(allEmployees = false): void {
@@ -134,28 +136,55 @@ export class AttendanceListComponent implements OnInit {
     });
   }
 
-  loadAttendanceRecords(employeeId: string): void {
+  loadAttendanceRecords(employeeId: string, includeToday = true): void {
+    this.loadSub?.unsubscribe();
     this.isLoading = true;
     this.errorMessage = '';
-    this.attendanceService.getByEmployee(employeeId).subscribe({
-      next: (data) => {
-        this.records = data.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-        this.checkTodayStatus();
-        this.isLoading = false;
-      },
-      error: (err) => {
-        console.error('Failed to load attendance logs', err);
-        this.errorMessage = err?.error?.detail || 'Failed to load attendance records.';
-        this.isLoading = false;
-      }
-    });
+
+    const paged$ = this.attendanceService.getPaged(
+      this.currentPage,
+      this.pageSize,
+      employeeId,
+      this.statusFilter || undefined
+    );
+
+    if (includeToday) {
+      this.loadSub = forkJoin({
+        paged: paged$,
+        today: this.attendanceService.getToday(employeeId).pipe(catchError(() => of(null)))
+      }).subscribe({
+        next: ({ paged, today }) => {
+          this.records = paged.items;
+          this.totalItems = paged.totalCount;
+          this.applyTodayRecord(today);
+          this.isLoading = false;
+        },
+        error: (err) => {
+          console.error('Failed to load attendance logs', err);
+          this.errorMessage = err?.error?.detail || 'Failed to load attendance records.';
+          this.isLoading = false;
+        }
+      });
+    } else {
+      this.loadSub = paged$.subscribe({
+        next: (paged) => {
+          this.records = paged.items;
+          this.totalItems = paged.totalCount;
+          this.isLoading = false;
+        },
+        error: (err) => {
+          console.error('Failed to load attendance logs', err);
+          this.errorMessage = err?.error?.detail || 'Failed to load attendance records.';
+          this.isLoading = false;
+        }
+      });
+    }
   }
 
-  checkTodayStatus(): void {
-    const todayStr = new Date().toDateString();
-    this.todayRecord = this.records.find(r => new Date(r.date).toDateString() === todayStr) || null;
-    this.hasCheckedInToday = !!this.todayRecord;
-    this.hasCheckedOutToday = !!(this.todayRecord && this.todayRecord.checkOutTime);
+  private applyTodayRecord(record: Attendance | null): void {
+    this.todayRecord = record;
+    this.hasCheckedInToday = !!record;
+    this.hasCheckedOutToday = !!(record && record.checkOutTime);
   }
 
   onCheckIn(): void {

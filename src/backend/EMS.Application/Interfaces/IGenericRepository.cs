@@ -11,6 +11,11 @@ namespace EMS.Application.Interfaces
         Task<IEnumerable<T>> GetAllAsync();
         Task<IEnumerable<T>> FindAsync(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate);
         Task<List<T>> QueryAsync(Func<IQueryable<T>, IQueryable<T>> transform);
+        Task<(List<T> Items, int TotalCount)> GetPagedAsync(
+            int page,
+            int pageSize,
+            Func<IQueryable<T>, IQueryable<T>>? filter = null,
+            Func<IQueryable<T>, IOrderedQueryable<T>>? orderBy = null);
         Task AddAsync(T entity);
         void Update(T entity);
         void Delete(T entity);

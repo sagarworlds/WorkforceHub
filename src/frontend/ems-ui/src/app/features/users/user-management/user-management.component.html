@@ -80,11 +80,11 @@
       <button type="button" class="btn btn-secondary" (click)="loadUsers()">Retry</button>
     </div>
 
-    <div *ngIf="!isLoading && !errorMessage && filteredUsers.length === 0" class="state-container">
+    <div *ngIf="!isLoading && !errorMessage && users.length === 0" class="state-container">
       <p>No matching user accounts found.</p>
     </div>
 
-    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && pagedUsers.length > 0">
+    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && users.length > 0">
       <table>
         <thead>
           <tr>
@@ -98,7 +98,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let user of pagedUsers">
+          <tr *ngFor="let user of users">
             <td style="font-weight: 600; color: var(--text-main);">{{ user.userName }}</td>
             <td>{{ user.fullName }}</td>
             <td>{{ user.email }}</td>
@@ -115,17 +115,35 @@
               <span class="badge" [class]="user.isActive ? 'badge-success' : 'badge-danger'">
                 {{ user.isActive ? 'Active' : 'Inactive' }}
               </span>
+              <span
+                *ngIf="user.isLockedOut"
+                class="badge badge-warning"
+                style="margin-left: 0.35rem;"
+                [title]="user.lockoutEndUtc ? 'Locked until ' + (user.lockoutEndUtc | date:'medium') : 'Temporarily locked'"
+              >
+                Locked
+              </span>
             </td>
             <td style="text-align: right;">
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                [disabled]="user.id === currentUserId"
-                [title]="user.id === currentUserId ? 'Cannot disable your own active account' : ''"
-                (click)="toggleStatus(user)"
-              >
-                {{ user.isActive ? 'Deactivate' : 'Activate' }}
-              </button>
+              <div class="action-buttons" style="justify-content: flex-end;">
+                <button
+                  *ngIf="user.isLockedOut"
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  (click)="unlockUser(user)"
+                >
+                  Unlock
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  [disabled]="user.id === currentUserId"
+                  [title]="user.id === currentUserId ? 'Cannot disable your own active account' : ''"
+                  (click)="toggleStatus(user)"
+                >
+                  {{ user.isActive ? 'Deactivate' : 'Activate' }}
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -134,10 +152,10 @@
 
     <app-pagination
       *ngIf="!isLoading && !errorMessage"
-      [totalItems]="filteredUsers.length"
+      [totalItems]="totalItems"
       [currentPage]="currentPage"
       [pageSize]="pageSize"
-      (pageChange)="currentPage = $event"
+      (pageChange)="onPageChange($event)"
     ></app-pagination>
   </div>
 </div>
