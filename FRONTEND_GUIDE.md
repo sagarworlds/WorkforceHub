@@ -5,13 +5,13 @@ The frontend uses Angular **Standalone Components** organized by `core`, `layout
 
 ### Core Services, Guards, & Interceptors
 - **`ApiService`**: Central HTTP wrapper around `HttpClient` using `environment.apiUrl` (relative `/api` via `proxy.conf.json` in dev/e2e and reverse proxy in production).
-- **`AuthService`**: Manages cookie-backed login (`?useCookie=true`), `/register` (with optional `inviteCode`), `GET /api/Auth/session` hydration via `provideAppInitializer`, `/api/Auth/logout`, and an in-memory Angular `signal` session (no JWTs in `localStorage`).
+- **`AuthService`**: Manages cookie-backed login (`?useCookie=true` plus two-step `/verify-2fa`), `/register` (with optional `inviteCode`), `/forgot-password` + `/reset-password`, self-service `/2fa/setup|enable|disable`, `GET /api/Auth/session` hydration via `provideAppInitializer`, silent `/api/Auth/refresh` rotation, `/api/Auth/logout`, and an in-memory Angular `signal` session (no JWTs in `localStorage`).
 - **`authGuard` / `adminGuard`**: Protect authenticated routes and admin-only management routes (`/employees*`, `/departments/new|edit`, `/designations/new|edit`, `/users`, `/audit-logs`).
 - **`authInterceptor`**: Attaches `withCredentials: true` (alongside `withXsrfConfiguration` for `X-XSRF-TOKEN`) and clears session to `/login` on `401 Unauthorized`.
 
 ### Feature Structure
 Each module lives under `src/app/features/<feature-name>` with a dedicated service and standalone components:
-- `auth`: `LoginComponent`, `RegisterComponent`, `ChangePasswordComponent`
+- `auth`: `LoginComponent` (with 2-step MFA), `RegisterComponent`, `ForgotPasswordComponent`, `ResetPasswordComponent`, `ChangePasswordComponent` (`Account Security`: password + TOTP MFA)
 - `users`: `UserManagementComponent` + `UserService` (`/users`)
 - `audit-logs`: `AuditLogListComponent` + `AuditLogService` (`/audit-logs`)
 - `dashboard`: `DashboardComponent` + `DashboardService` (`GET /api/Dashboard/summary`)

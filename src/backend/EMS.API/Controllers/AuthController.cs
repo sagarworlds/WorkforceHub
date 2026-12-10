@@ -25,6 +25,7 @@ namespace EMS.API.Controllers
         private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
         private static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(7);
         private static readonly TimeSpan PasswordResetLifetime = TimeSpan.FromMinutes(30);
+        private static readonly TimeSpan MfaChallengeLifetime = TimeSpan.FromMinutes(5);
 
         private readonly IGenericRepository<ApplicationUser> _userRepository;
         private readonly IGenericRepository<ApplicationRole> _roleRepository;
@@ -32,6 +33,7 @@ namespace EMS.API.Controllers
         private readonly IGenericRepository<RefreshToken> _refreshTokenRepository;
         private readonly ITokenService _tokenService;
         private readonly IPasswordHasher _passwordHasher;
+        private readonly ISecretProtector _secretProtector;
         private readonly ICurrentUserService _currentUser;
         private readonly ISecurityAuditLogger _securityAuditLogger;
         private readonly IEmailSender _emailSender;
@@ -44,6 +46,7 @@ namespace EMS.API.Controllers
             IGenericRepository<RefreshToken> refreshTokenRepository,
             ITokenService tokenService,
             IPasswordHasher passwordHasher,
+            ISecretProtector secretProtector,
             ICurrentUserService currentUser,
             ISecurityAuditLogger securityAuditLogger,
             IEmailSender emailSender,
@@ -55,6 +58,7 @@ namespace EMS.API.Controllers
             _refreshTokenRepository = refreshTokenRepository;
             _tokenService = tokenService;
             _passwordHasher = passwordHasher;
+            _secretProtector = secretProtector;
             _currentUser = currentUser;
             _securityAuditLogger = securityAuditLogger;
             _emailSender = emailSender;
@@ -177,6 +181,31 @@ namespace EMS.API.Controllers
                 });
             }
 
+            if (user.TwoFactorEnabled && !string.IsNullOrWhiteSpace(user.TotpSecret))
+            {
+                var challengeToken = InviteCodeHelper.GenerateCode(24);
+                user.MfaChallengeTokenHash = InviteCodeHelper.HashCode(challengeToken);
+                user.MfaChallengeExpiresAt = DateTime.UtcNow.Add(MfaChallengeLifetime);
+                _userRepository.Update(user);
+                await _userRepository.SaveChangesAsync();
+
+                await _securityAuditLogger.LogAsync(
+                    "Authentication",
+                    "MfaChallengeIssued",
+                    user.Id,
+                    user.Id.ToString());
+
+                return Ok(new AuthResponseDto
+                {
+                    RequiresTwoFactor = true,
+                    TwoFactorChallengeToken = challengeToken,
+                    UserId = user.Id,
+                    UserName = user.UserName,
+                    Role = role.Name,
+                    MustChangePassword = user.MustChangePassword
+                });
+            }
+
             var response = await IssueSessionResponseAsync(user, role, useCookie);
             await _securityAuditLogger.LogAsync(
                 "Authentication",
@@ -186,6 +215,252 @@ namespace EMS.API.Controllers
                 new { userName = user.UserName, role = role.Name, cookieMode = useCookie });
 
             return Ok(response);
+        }
+
+        [AllowAnonymous]
+        [EnableRateLimiting("auth")]
+        [HttpPost("verify-2fa")]
+        public async Task<ActionResult<AuthResponseDto>> VerifyTwoFactor(
+            [FromBody] VerifyTwoFactorDto dto,
+            [FromQuery] bool useCookie = false)
+        {
+            var challengeHash = InviteCodeHelper.HashCode(dto.ChallengeToken);
+            var user = (await _userRepository.FindAsync(u => u.MfaChallengeTokenHash == challengeHash))
+                .FirstOrDefault();
+
+            if (user == null ||
+                !InviteCodeHelper.VerifyCode(dto.ChallengeToken, user.MfaChallengeTokenHash, user.MfaChallengeExpiresAt) ||
+                !user.TwoFactorEnabled ||
+                string.IsNullOrWhiteSpace(user.TotpSecret))
+            {
+                return Unauthorized(new ProblemDetails
+                {
+                    Status = 401,
+                    Title = "MFA verification failed",
+                    Detail = "Invalid or expired two-factor challenge."
+                });
+            }
+
+            if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow)
+            {
+                return Unauthorized(new ProblemDetails
+                {
+                    Status = 401,
+                    Title = "Account locked",
+                    Detail = "Account is temporarily locked due to repeated failed attempts."
+                });
+            }
+
+            if (!user.IsActive)
+            {
+                return StatusCode(403, new ProblemDetails
+                {
+                    Status = 403,
+                    Title = "Account disabled",
+                    Detail = "Your user account is inactive."
+                });
+            }
+
+            var secret = _secretProtector.Unprotect(user.TotpSecret);
+            var verified = false;
+            var usedRecovery = false;
+
+            if (dto.IsRecoveryCode)
+            {
+                if (TotpHelper.TryConsumeRecoveryCode(dto.Code, user.RecoveryCodesHashesJson, out var updatedHashes))
+                {
+                    user.RecoveryCodesHashesJson = updatedHashes;
+                    verified = true;
+                    usedRecovery = true;
+                }
+            }
+            else
+            {
+                verified = TotpHelper.VerifyCode(secret, dto.Code);
+            }
+
+            if (!verified)
+            {
+                user.FailedLoginCount++;
+                var lockedNow = user.FailedLoginCount >= MaxFailedLoginAttempts;
+                if (lockedNow)
+                {
+                    user.LockoutEndUtc = DateTime.UtcNow.Add(LockoutDuration);
+                    user.MfaChallengeTokenHash = null;
+                    user.MfaChallengeExpiresAt = null;
+                    user.TokenVersion++;
+                }
+
+                _userRepository.Update(user);
+                await _userRepository.SaveChangesAsync();
+
+                if (lockedNow)
+                {
+                    await RevokeUserRefreshTokensAsync(user.Id);
+                }
+
+                await _securityAuditLogger.LogAsync(
+                    "Authentication",
+                    lockedNow ? "AccountLocked" : "TwoFactorFailed",
+                    user.Id,
+                    user.Id.ToString());
+
+                return Unauthorized(new ProblemDetails
+                {
+                    Status = 401,
+                    Title = "MFA verification failed",
+                    Detail = "Invalid authenticator or recovery code."
+                });
+            }
+
+            user.MfaChallengeTokenHash = null;
+            user.MfaChallengeExpiresAt = null;
+            user.FailedLoginCount = 0;
+            user.LockoutEndUtc = null;
+            _userRepository.Update(user);
+            await _userRepository.SaveChangesAsync();
+
+            var role = await _roleRepository.GetByIdAsync(user.RoleId ?? Guid.Empty);
+            if (role == null)
+            {
+                return Unauthorized(new ProblemDetails
+                {
+                    Status = 401,
+                    Title = "Invalid account configuration",
+                    Detail = "User has no assigned role."
+                });
+            }
+
+            var response = await IssueSessionResponseAsync(user, role, useCookie);
+            await _securityAuditLogger.LogAsync(
+                "Authentication",
+                "LoginSuccessMfa",
+                user.Id,
+                user.Id.ToString(),
+                new { usedRecovery, cookieMode = useCookie });
+
+            return Ok(response);
+        }
+
+        [Authorize]
+        [HttpGet("2fa/status")]
+        public async Task<ActionResult<TwoFactorStatusDto>> GetTwoFactorStatus()
+        {
+            if (!_currentUser.UserId.HasValue)
+                return Unauthorized();
+
+            var user = await _userRepository.GetByIdAsync(_currentUser.UserId.Value);
+            if (user == null)
+                return NotFound();
+
+            return Ok(new TwoFactorStatusDto
+            {
+                Enabled = user.TwoFactorEnabled,
+                RemainingRecoveryCodes = TotpHelper.CountRemainingRecoveryCodes(user.RecoveryCodesHashesJson)
+            });
+        }
+
+        [Authorize]
+        [HttpPost("2fa/setup")]
+        public async Task<ActionResult<TwoFactorSetupDto>> SetupTwoFactor()
+        {
+            if (!_currentUser.UserId.HasValue)
+                return Unauthorized();
+
+            var user = await _userRepository.GetByIdAsync(_currentUser.UserId.Value);
+            if (user == null)
+                return NotFound();
+
+            var secret = TotpHelper.GenerateSecret();
+            user.PendingTotpSecret = _secretProtector.Protect(secret);
+            _userRepository.Update(user);
+            await _userRepository.SaveChangesAsync();
+
+            const string issuer = "WorkforceHub";
+            return Ok(new TwoFactorSetupDto
+            {
+                Secret = secret,
+                OtpAuthUri = TotpHelper.BuildOtpAuthUri(issuer, user.Email, secret),
+                Issuer = issuer,
+                Account = user.Email
+            });
+        }
+
+        [Authorize]
+        [EnableRateLimiting("auth")]
+        [HttpPost("2fa/enable")]
+        public async Task<ActionResult<object>> EnableTwoFactor([FromBody] EnableTwoFactorDto dto)
+        {
+            if (!_currentUser.UserId.HasValue)
+                return Unauthorized();
+
+            var user = await _userRepository.GetByIdAsync(_currentUser.UserId.Value);
+            if (user == null)
+                return NotFound();
+
+            if (string.IsNullOrWhiteSpace(user.PendingTotpSecret))
+                throw new BusinessRuleException("Please start two-factor setup before verifying.");
+
+            var pendingSecret = _secretProtector.Unprotect(user.PendingTotpSecret);
+            if (!TotpHelper.VerifyCode(pendingSecret, dto.Code))
+                throw new BusinessRuleException("Invalid 6-digit verification code.");
+
+            var (plainCodes, hashedJson) = TotpHelper.GenerateRecoveryCodes();
+            user.TotpSecret = user.PendingTotpSecret;
+            user.PendingTotpSecret = null;
+            user.TwoFactorEnabled = true;
+            user.RecoveryCodesHashesJson = hashedJson;
+            _userRepository.Update(user);
+            await _userRepository.SaveChangesAsync();
+
+            await _securityAuditLogger.LogAsync(
+                "Authentication",
+                "TwoFactorEnabled",
+                user.Id,
+                user.Id.ToString());
+
+            return Ok(new
+            {
+                message = "Two-factor authentication enabled successfully.",
+                recoveryCodes = plainCodes
+            });
+        }
+
+        [Authorize]
+        [EnableRateLimiting("auth")]
+        [HttpPost("2fa/disable")]
+        public async Task<IActionResult> DisableTwoFactor([FromBody] DisableTwoFactorDto dto)
+        {
+            if (!_currentUser.UserId.HasValue)
+                return Unauthorized();
+
+            var user = await _userRepository.GetByIdAsync(_currentUser.UserId.Value);
+            if (user == null)
+                return NotFound();
+
+            if (!user.TwoFactorEnabled || string.IsNullOrWhiteSpace(user.TotpSecret))
+                throw new BusinessRuleException("Two-factor authentication is not currently enabled.");
+
+            if (!_passwordHasher.VerifyPassword(dto.CurrentPassword, user.PasswordHash))
+                throw new BusinessRuleException("Current password is incorrect.");
+
+            var secret = _secretProtector.Unprotect(user.TotpSecret);
+            var validCode = TotpHelper.VerifyCode(secret, dto.Code) ||
+                TotpHelper.TryConsumeRecoveryCode(dto.Code, user.RecoveryCodesHashesJson, out _);
+            if (!validCode)
+                throw new BusinessRuleException("Invalid authenticator or recovery code.");
+
+            ClearTwoFactorState(user);
+            _userRepository.Update(user);
+            await _userRepository.SaveChangesAsync();
+
+            await _securityAuditLogger.LogAsync(
+                "Authentication",
+                "TwoFactorDisabled",
+                user.Id,
+                user.Id.ToString());
+
+            return Ok(new { message = "Two-factor authentication has been disabled." });
         }
 
         [AllowAnonymous]
@@ -636,6 +911,7 @@ namespace EMS.API.Controllers
                     Role = roleName,
                     IsActive = u.IsActive,
                     IsLockedOut = isLockedOut,
+                    TwoFactorEnabled = u.TwoFactorEnabled,
                     LockoutEndUtc = isLockedOut ? u.LockoutEndUtc : null,
                     CreatedDate = u.CreatedDate,
                     LinkedEmployeeId = linkedEmp?.Id,
@@ -696,6 +972,31 @@ namespace EMS.API.Controllers
             {
                 await RevokeUserRefreshTokensAsync(user.Id);
             }
+
+            return NoContent();
+        }
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost("users/{id:guid}/reset-2fa")]
+        public async Task<IActionResult> AdminResetTwoFactor(Guid id)
+        {
+            var user = await _userRepository.GetByIdAsync(id);
+            if (user == null)
+                return NotFound();
+
+            ClearTwoFactorState(user);
+            user.TokenVersion++;
+            _userRepository.Update(user);
+            await _userRepository.SaveChangesAsync();
+
+            await RevokeUserRefreshTokensAsync(user.Id);
+
+            await _securityAuditLogger.LogAsync(
+                "Authentication",
+                "AdminResetTwoFactor",
+                _currentUser.UserId,
+                user.Id.ToString(),
+                new { targetUserName = user.UserName });
 
             return NoContent();
         }
@@ -852,6 +1153,16 @@ namespace EMS.API.Controllers
                 ExpiresAt = accessExpiresAt,
                 MustChangePassword = user.MustChangePassword
             };
+        }
+
+        private static void ClearTwoFactorState(ApplicationUser user)
+        {
+            user.TwoFactorEnabled = false;
+            user.TotpSecret = null;
+            user.PendingTotpSecret = null;
+            user.RecoveryCodesHashesJson = null;
+            user.MfaChallengeTokenHash = null;
+            user.MfaChallengeExpiresAt = null;
         }
 
         private async Task RevokeUserRefreshTokensAsync(Guid userId)

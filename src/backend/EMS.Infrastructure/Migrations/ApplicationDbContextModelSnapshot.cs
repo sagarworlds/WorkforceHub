@@ -78,6 +78,13 @@ namespace EMS.Infrastructure.Migrations
                     b.Property<DateTime?>("LockoutEndUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("MfaChallengeExpiresAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MfaChallengeTokenHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("INTEGER");
 
@@ -92,10 +99,24 @@ namespace EMS.Infrastructure.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PendingTotpSecret")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecoveryCodesHashesJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("RoleId")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("TokenVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TotpSecret")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("UserName")

@@ -19,6 +19,12 @@ namespace EMS.Domain.Entities
         public bool MustChangePassword { get; set; }
         public string? PasswordResetTokenHash { get; set; }
         public DateTime? PasswordResetExpiresAt { get; set; }
+        public bool TwoFactorEnabled { get; set; }
+        public string? TotpSecret { get; set; }
+        public string? PendingTotpSecret { get; set; }
+        public string? RecoveryCodesHashesJson { get; set; }
+        public string? MfaChallengeTokenHash { get; set; }
+        public DateTime? MfaChallengeExpiresAt { get; set; }
         public DateTime CreatedDate { get; set; } = DateTime.UtcNow;
 
         public virtual ApplicationRole? Role { get; set; }

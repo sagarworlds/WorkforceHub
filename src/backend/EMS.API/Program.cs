@@ -48,14 +48,39 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Database Configuration
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+// Database Configuration (SQLite by default; optional PostgreSQL via Database:Provider)
+// Resolved via service provider so WebApplicationFactory/environment overrides apply before DbContext creation.
+builder.Services.AddDbContext<ApplicationDbContext>((sp, options) =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var databaseProvider = config["Database:Provider"] ?? "Sqlite";
+    var connectionString = config.GetConnectionString("DefaultConnection");
+    var usePostgres = string.Equals(databaseProvider, "PostgreSQL", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(databaseProvider, "Postgres", StringComparison.OrdinalIgnoreCase);
+
+    if (usePostgres)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException("ConnectionStrings:DefaultConnection must be configured when Database:Provider is PostgreSQL.");
+        }
+
+        AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+        options.UseNpgsql(connectionString);
+    }
+    else
+    {
+        options.UseSqlite(string.IsNullOrWhiteSpace(connectionString)
+            ? "Data Source=EMS.db"
+            : connectionString);
+    }
+});
 
 // Core Infrastructure & Security
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+builder.Services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
 
 // Dependency Injection
 builder.Services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));

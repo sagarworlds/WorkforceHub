@@ -24,9 +24,7 @@
       </select>
       <select [(ngModel)]="actionFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by action">
         <option value="">All Actions</option>
-        <option value="Added">Added</option>
-        <option value="Modified">Modified</option>
-        <option value="Deleted">Deleted</option>
+        <option *ngFor="let act of actionOptions" [value]="act">{{ act }}</option>
       </select>
     </div>
 
@@ -40,11 +38,11 @@
       <button type="button" class="btn btn-secondary" (click)="loadLogs()">Retry</button>
     </div>
 
-    <div *ngIf="!isLoading && !errorMessage && filteredLogs.length === 0" class="state-container">
+    <div *ngIf="!isLoading && !errorMessage && logs.length === 0" class="state-container">
       <p>No matching audit entries recorded.</p>
     </div>
 
-    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && pagedLogs.length > 0">
+    <div class="table-responsive" *ngIf="!isLoading && !errorMessage && logs.length > 0">
       <table>
         <thead>
           <tr>
@@ -58,7 +56,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let log of pagedLogs">
+          <tr *ngFor="let log of logs">
             <td style="white-space: nowrap;">{{ formatTimestamp(log.timestamp) }}</td>
             <td style="font-weight: 600; color: var(--text-main);">{{ log.userName }}</td>
             <td>
@@ -79,10 +77,10 @@
 
     <app-pagination
       *ngIf="!isLoading && !errorMessage"
-      [totalItems]="filteredLogs.length"
+      [totalItems]="totalItems"
       [currentPage]="currentPage"
       [pageSize]="pageSize"
-      (pageChange)="currentPage = $event"
+      (pageChange)="onPageChange($event)"
     ></app-pagination>
   </div>
 </div>

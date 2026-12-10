@@ -104,6 +104,9 @@ namespace EMS.Infrastructure.Persistence
                 entity.Property(e => e.UserName).IsRequired().HasMaxLength(100);
                 entity.Property(e => e.Email).IsRequired().HasMaxLength(255);
                 entity.Property(e => e.PasswordResetTokenHash).HasMaxLength(128);
+                entity.Property(e => e.TotpSecret).HasMaxLength(512);
+                entity.Property(e => e.PendingTotpSecret).HasMaxLength(512);
+                entity.Property(e => e.MfaChallengeTokenHash).HasMaxLength(128);
 
                 entity.HasOne(u => u.Role)
                       .WithMany(r => r.Users)
@@ -205,6 +208,10 @@ namespace EMS.Infrastructure.Persistence
                 if (string.Equals(name, "PasswordHash", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(name, "InviteTokenHash", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(name, "PasswordResetTokenHash", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "TotpSecret", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "PendingTotpSecret", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "RecoveryCodesHashesJson", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "MfaChallengeTokenHash", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(name, "Salary", StringComparison.OrdinalIgnoreCase))
                 {
                     dict[name] = "[REDACTED]";

@@ -5,8 +5,10 @@ services:
       dockerfile: src/backend/Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      ConnectionStrings__DefaultConnection: Data Source=/app/data/ems.db
+      Database__Provider: ${DATABASE_PROVIDER:-Sqlite}
+      ConnectionStrings__DefaultConnection: ${CONNECTION_STRING:-Data Source=/app/data/ems.db}
       Jwt__Key: ${JWT_KEY:?Set JWT_KEY (>= 32 chars) in .env or shell environment}
+      Security__EncryptionKey: ${SECURITY_ENCRYPTION_KEY:-}
       Jwt__Issuer: ${JWT_ISSUER:-EMS_Issuer}
       Jwt__Audience: ${JWT_AUDIENCE:-EMS_Audience}
       Jwt__AccessTokenMinutes: ${JWT_ACCESS_MINUTES:-15}
@@ -45,6 +47,24 @@ services:
       - api
     restart: unless-stopped
 
+  postgres:
+    image: postgres:17-alpine
+    profiles:
+      - postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ems}
+      POSTGRES_USER: ${POSTGRES_USER:-ems}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMe_Postgres_2026!}
+    volumes:
+      - ems_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-ems} -d $${POSTGRES_DB:-ems}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
 volumes:
   ems_data:
   ems_logs:
+  ems_postgres:

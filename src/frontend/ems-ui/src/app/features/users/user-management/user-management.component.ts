@@ -138,6 +138,18 @@ export class UserManagementComponent implements OnInit {
     });
   }
 
+  resetTwoFactor(user: UserSummary): void {
+    this.userService.resetUserTwoFactor(user.id).subscribe({
+      next: () => {
+        user.twoFactorEnabled = false;
+        this.toastService.showSuccess(`2FA reset for '${user.userName}'.`);
+      },
+      error: (err) => {
+        this.toastService.showError(err?.error?.detail || 'Failed to reset two-factor authentication.');
+      }
+    });
+  }
+
   isFieldInvalid(fieldName: string): boolean {
     const field = this.createUserForm.get(fieldName);
     return !!(field && field.invalid && (field.dirty || field.touched));

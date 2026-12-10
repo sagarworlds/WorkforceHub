@@ -12,5 +12,13 @@ namespace EMS.Application.Interfaces.Services
             string? action = null,
             Guid? userId = null,
             int limit = 200);
+
+        Task<PagedResult<AuditLogDto>> GetPagedAsync(
+            int page,
+            int pageSize,
+            string? tableName = null,
+            string? action = null,
+            Guid? userId = null,
+            string? search = null);
     }
 }

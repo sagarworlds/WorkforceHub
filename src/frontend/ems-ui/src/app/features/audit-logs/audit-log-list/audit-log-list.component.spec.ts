@@ -31,11 +31,20 @@ describe('AuditLogListComponent', () => {
     }
   ];
 
-  it('filters audit logs by table/action and inspects payload', async () => {
+  it('requests server-paged audit logs by table/action and inspects payload', async () => {
+    const mockService = {
+      getLogsPaged: (_page: number, _pageSize: number, tableName?: string, action?: string) => {
+        let items = sampleLogs;
+        if (tableName) items = items.filter(l => l.tableName === tableName);
+        if (action) items = items.filter(l => l.action === action);
+        return of({ items, totalCount: items.length, page: 1, pageSize: 15, totalPages: 1 });
+      }
+    };
+
     await TestBed.configureTestingModule({
       imports: [AuditLogListComponent],
       providers: [
-        { provide: AuditLogService, useValue: { getLogs: () => of(sampleLogs) } }
+        { provide: AuditLogService, useValue: mockService }
       ]
     }).compileComponents();
 
@@ -44,12 +53,13 @@ describe('AuditLogListComponent', () => {
     await fixture.whenStable();
 
     const comp = fixture.componentInstance;
-    expect(comp.filteredLogs.length).toBe(2);
+    expect(comp.logs.length).toBe(2);
+    expect(comp.totalItems).toBe(2);
 
     comp.tableFilter = 'LeaveRequest';
     comp.actionFilter = 'Modified';
     comp.onFilterChange();
-    expect(comp.filteredLogs.map(l => l.id)).toEqual(['log-2']);
+    expect(comp.logs.map(l => l.id)).toEqual(['log-2']);
 
     comp.inspect(sampleLogs[1]);
     expect(comp.inspectedLog?.id).toBe('log-2');

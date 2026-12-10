@@ -16,7 +16,8 @@ const env = {
   ASPNETCORE_ENVIRONMENT: 'Development',
   ASPNETCORE_URLS: 'http://localhost:5299',
   ConnectionStrings__DefaultConnection: `Data Source=${tempDbPath}`,
-  'Cors__AllowedOrigins__0': 'http://localhost:4201'
+  'Cors__AllowedOrigins__0': 'http://localhost:4201',
+  RateLimiting__AuthPermitLimit: '100'
 };
 
 if (!fs.existsSync(apiDll)) {

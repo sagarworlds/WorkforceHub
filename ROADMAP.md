@@ -34,6 +34,7 @@ This document tracks implementation status across WorkforceHub (EMS).
   - [x] Playwright End-to-End browser tests (`e2e/workforcehub.spec.ts`) and GitHub Actions CI pipeline (`.github/workflows/ci.yml`).
   - [x] Server-side SQL pagination & filtering across Employees, Leave Requests, Attendance, User Accounts, and Audit Logs.
   - [x] Short-lived access JWTs with rotating SHA-256 refresh tokens (reuse detection + silent client refresh), configurable SMTP forgot/reset-password + invite emails, forced password-change guard, Admin lockout/unlock UX, and multi-stage non-root Docker + Nginx deployment.
+  - [x] RFC 6238 MFA / TOTP two-factor authentication (AES-256-GCM encrypted secrets, 8 single-use recovery codes, Admin `Reset 2FA`) and optional PostgreSQL provider profile (`Database:Provider=PostgreSQL` + Docker `postgres` profile).
 
 ## Future Enhancements
-- [ ] MFA / TOTP two-factor authentication and optional PostgreSQL provider profile for high-concurrency multi-node clusters.
+- [ ] Email/SMS push notifications or calendar `.ics` export for approved leave requests.

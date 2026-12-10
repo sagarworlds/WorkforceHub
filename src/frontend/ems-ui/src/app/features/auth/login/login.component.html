@@ -1,25 +1,59 @@
 <div class="login-container">
   <div class="login-card">
-    <h2>EMS Login</h2>
-    <form (ngSubmit)="onLogin()">
-      <div class="form-group">
-        <label for="username">Username</label>
-        <input id="username" [(ngModel)]="credentials.username" name="username" type="text" required autocomplete="username">
-      </div>
-      <div class="form-group">
-        <label for="password">Password</label>
-        <input id="password" [(ngModel)]="credentials.password" name="password" type="password" required autocomplete="current-password">
-      </div>
-      <p *ngIf="errorMessage" class="error">{{ errorMessage }}</p>
-      <button type="submit" [disabled]="isLoading">
-        {{ isLoading ? 'Logging in...' : 'Login' }}
-      </button>
-    </form>
-    <p class="auth-switch" style="margin-bottom: 0.35rem;">
-      <a routerLink="/forgot-password">Forgot password?</a>
-    </p>
-    <p class="auth-switch">
-      New employee? <a routerLink="/register">Create an account</a>
-    </p>
+    @if (!mfaChallengeToken) {
+      <h2>EMS Login</h2>
+      <form (ngSubmit)="onLogin()">
+        <div class="form-group">
+          <label for="username">Username</label>
+          <input id="username" [(ngModel)]="credentials.username" name="username" type="text" required autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input id="password" [(ngModel)]="credentials.password" name="password" type="password" required autocomplete="current-password">
+        </div>
+        <p *ngIf="errorMessage" class="error">{{ errorMessage }}</p>
+        <button type="submit" [disabled]="isLoading">
+          {{ isLoading ? 'Logging in...' : 'Login' }}
+        </button>
+      </form>
+      <p class="auth-switch" style="margin-bottom: 0.35rem;">
+        <a routerLink="/forgot-password">Forgot password?</a>
+      </p>
+      <p class="auth-switch">
+        New employee? <a routerLink="/register">Create an account</a>
+      </p>
+    } @else {
+      <h2>Two-Factor Verification</h2>
+      <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 1rem;">
+        Enter the 6-digit code from your authenticator app{{ useRecoveryCode ? ' or one of your backup recovery codes' : '' }}.
+      </p>
+      <form (ngSubmit)="onVerifyTwoFactor()">
+        <div class="form-group">
+          <label for="mfaCode">{{ useRecoveryCode ? 'Recovery Code' : 'Authenticator Code' }}</label>
+          <input
+            id="mfaCode"
+            [(ngModel)]="mfaCode"
+            name="mfaCode"
+            type="text"
+            [placeholder]="useRecoveryCode ? 'XXXX-XXXX' : '123456'"
+            required
+            autocomplete="one-time-code"
+          >
+        </div>
+        <div class="form-group" style="display: flex; align-items: center; gap: 0.5rem;">
+          <input id="useRecoveryCode" type="checkbox" [(ngModel)]="useRecoveryCode" name="useRecoveryCode" style="width: auto;">
+          <label for="useRecoveryCode" style="margin-bottom: 0; font-weight: 400;">Use a backup recovery code</label>
+        </div>
+        <p *ngIf="errorMessage" class="error">{{ errorMessage }}</p>
+        <button type="submit" [disabled]="isLoading">
+          {{ isLoading ? 'Verifying...' : 'Verify Code' }}
+        </button>
+      </form>
+      <p class="auth-switch">
+        <button type="button" (click)="cancelTwoFactor()" style="background: none; border: none; color: var(--primary); cursor: pointer; text-decoration: underline;">
+          Use a different account
+        </button>
+      </p>
+    }
   </div>
 </div>

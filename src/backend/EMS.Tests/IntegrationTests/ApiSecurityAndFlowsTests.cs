@@ -8,6 +8,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
+using EMS.Application.Helpers;
 using EMS.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -888,6 +889,170 @@ namespace EMS.Tests.IntegrationTests
             Assert.Equal(HttpStatusCode.OK, newLoginResp.StatusCode);
         }
 
+        [Fact]
+        public async Task AuditLogs_PagedEndpoint_FiltersByTableActionAndSearch()
+        {
+            var adminToken = await LoginAsync("admin", "Admin123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+            var createDept = await _client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto
+            {
+                Name = "AuditPagedDept",
+                Description = "Created to verify server-side audit paging"
+            });
+            createDept.EnsureSuccessStatusCode();
+
+            var pagedResp = await _client.GetAsync("/api/AuditLogs/paged?page=1&pageSize=5&tableName=Department&action=Added&search=AuditPagedDept");
+            pagedResp.EnsureSuccessStatusCode();
+
+            var paged = await pagedResp.Content.ReadFromJsonAsync<PagedResult<AuditLogDto>>();
+            Assert.NotNull(paged);
+            Assert.True(paged!.TotalCount >= 1);
+            Assert.NotEmpty(paged.Items);
+            Assert.All(paged.Items, l =>
+            {
+                Assert.Equal("Department", l.TableName);
+                Assert.Equal("Added", l.Action);
+                Assert.Equal("admin", l.UserName);
+            });
+
+            var userToken = await LoginAsync("user1", "User123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", userToken);
+            var forbidden = await _client.GetAsync("/api/AuditLogs/paged");
+            Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        }
+
+        [Fact]
+        public async Task TwoFactorAuthentication_SetupLoginRecovery_AndAdminReset_Work()
+        {
+            using var mfaFactory = _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureAppConfiguration((_, config) =>
+                {
+                    config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["RateLimiting:AuthPermitLimit"] = "30"
+                    });
+                });
+            });
+            using var client = mfaFactory.CreateClient();
+
+            // 1. Register and login as a dedicated employee test user
+            var registerResp = await client.PostAsJsonAsync("/api/Auth/register", new RegisterDto
+            {
+                Username = "mfauser",
+                Email = "mfauser@ems.com",
+                Password = "MfaStrongPass#2026",
+                FullName = "MFA Test User"
+            });
+            registerResp.EnsureSuccessStatusCode();
+
+            var loginResp = await client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            {
+                Username = "mfauser",
+                Password = "MfaStrongPass#2026"
+            });
+            loginResp.EnsureSuccessStatusCode();
+            var initialAuth = await loginResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+            Assert.False(initialAuth!.RequiresTwoFactor);
+            Assert.False(string.IsNullOrWhiteSpace(initialAuth.Token));
+
+            // 2. Start 2FA setup & confirm with valid TOTP code
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", initialAuth.Token);
+            var setupResp = await client.PostAsync("/api/Auth/2fa/setup", null);
+            setupResp.EnsureSuccessStatusCode();
+            var setup = await setupResp.Content.ReadFromJsonAsync<TwoFactorSetupDto>();
+            Assert.NotNull(setup);
+            Assert.StartsWith("otpauth://totp/", setup!.OtpAuthUri);
+
+            var badEnableResp = await client.PostAsJsonAsync("/api/Auth/2fa/enable", new EnableTwoFactorDto { Code = "invalid" });
+            Assert.Equal(HttpStatusCode.BadRequest, badEnableResp.StatusCode);
+
+            var validCode = TotpHelper.ComputeCode(setup.Secret, DateTimeOffset.UtcNow);
+            var enableResp = await client.PostAsJsonAsync("/api/Auth/2fa/enable", new EnableTwoFactorDto { Code = validCode });
+            enableResp.EnsureSuccessStatusCode();
+
+            using var enableDoc = JsonDocument.Parse(await enableResp.Content.ReadAsStringAsync());
+            var recoveryCodes = new List<string>();
+            foreach (var elem in enableDoc.RootElement.GetProperty("recoveryCodes").EnumerateArray())
+            {
+                recoveryCodes.Add(elem.GetString()!);
+            }
+            Assert.Equal(8, recoveryCodes.Count);
+
+            // 3. Password login now issues MFA challenge instead of session tokens
+            client.DefaultRequestHeaders.Authorization = null;
+            var mfaLoginResp = await client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            {
+                Username = "mfauser",
+                Password = "MfaStrongPass#2026"
+            });
+            mfaLoginResp.EnsureSuccessStatusCode();
+            var challenge = await mfaLoginResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+            Assert.True(challenge!.RequiresTwoFactor);
+            Assert.True(string.IsNullOrEmpty(challenge.Token));
+            Assert.False(string.IsNullOrWhiteSpace(challenge.TwoFactorChallengeToken));
+
+            // 4. Complete login using TOTP code; challenge token becomes single-use
+            var totpNow = TotpHelper.ComputeCode(setup.Secret, DateTimeOffset.UtcNow);
+            var verifyResp = await client.PostAsJsonAsync("/api/Auth/verify-2fa", new VerifyTwoFactorDto
+            {
+                ChallengeToken = challenge.TwoFactorChallengeToken!,
+                Code = totpNow,
+                IsRecoveryCode = false
+            });
+            verifyResp.EnsureSuccessStatusCode();
+            var verifiedAuth = await verifyResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+            Assert.False(string.IsNullOrWhiteSpace(verifiedAuth!.Token));
+
+            var replayResp = await client.PostAsJsonAsync("/api/Auth/verify-2fa", new VerifyTwoFactorDto
+            {
+                ChallengeToken = challenge.TwoFactorChallengeToken!,
+                Code = totpNow,
+                IsRecoveryCode = false
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, replayResp.StatusCode);
+
+            // 5. Complete a second login using a backup recovery code (consumes it from 8 -> 7)
+            var secondChallengeResp = await client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            {
+                Username = "mfauser",
+                Password = "MfaStrongPass#2026"
+            });
+            var secondChallenge = await secondChallengeResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+
+            var recoveryLoginResp = await client.PostAsJsonAsync("/api/Auth/verify-2fa", new VerifyTwoFactorDto
+            {
+                ChallengeToken = secondChallenge!.TwoFactorChallengeToken!,
+                Code = recoveryCodes[0],
+                IsRecoveryCode = true
+            });
+            recoveryLoginResp.EnsureSuccessStatusCode();
+            var recoveryAuth = await recoveryLoginResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", recoveryAuth!.Token);
+            var statusResp = await client.GetFromJsonAsync<TwoFactorStatusDto>("/api/Auth/2fa/status");
+            Assert.True(statusResp!.Enabled);
+            Assert.Equal(7, statusResp.RemainingRecoveryCodes);
+
+            // 6. Admin can reset 2FA for locked-out MFA users
+            var adminToken = await LoginAsync("admin", "Admin123!", client);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+            var resetResp = await client.PostAsync($"/api/Auth/users/{initialAuth.UserId}/reset-2fa", null);
+            Assert.Equal(HttpStatusCode.NoContent, resetResp.StatusCode);
+
+            client.DefaultRequestHeaders.Authorization = null;
+            var postResetLogin = await client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            {
+                Username = "mfauser",
+                Password = "MfaStrongPass#2026"
+            });
+            postResetLogin.EnsureSuccessStatusCode();
+            var postResetAuth = await postResetLogin.Content.ReadFromJsonAsync<AuthResponseDto>();
+            Assert.False(postResetAuth!.RequiresTwoFactor);
+            Assert.False(string.IsNullOrWhiteSpace(postResetAuth.Token));
+        }
+
         private sealed class RecordingEmailSender : EMS.Application.Interfaces.Services.IEmailSender
         {
             private readonly List<(string To, string Subject, string Body)> _messages;
@@ -904,9 +1069,9 @@ namespace EMS.Tests.IntegrationTests
             }
         }
 
-        private async Task<string> LoginAsync(string username, string password)
+        private async Task<string> LoginAsync(string username, string password, HttpClient? httpClient = null)
         {
-            var resp = await _client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            var resp = await (httpClient ?? _client).PostAsJsonAsync("/api/Auth/login", new LoginDto
             {
                 Username = username,
                 Password = password

@@ -13,6 +13,7 @@ export interface UserSummary {
   role: string;
   isActive: boolean;
   isLockedOut?: boolean;
+  twoFactorEnabled?: boolean;
   lockoutEndUtc?: string | null;
   createdDate: string;
   linkedEmployeeId: string | null;
@@ -63,6 +64,10 @@ export class UserService {
 
   updateUserStatus(id: string, isActive: boolean): Observable<void> {
     return this.api.put(`api/Auth/users/${id}/status`, { isActive });
+  }
+
+  resetUserTwoFactor(id: string): Observable<void> {
+    return this.api.post<void>(`api/Auth/users/${id}/reset-2fa`, {});
   }
 
   changePassword(payload: ChangePasswordRequest): Observable<{ message: string }> {

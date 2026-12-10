@@ -35,6 +35,8 @@ namespace EMS.Application.DTOs
         public string Role { get; set; } = string.Empty;
         public DateTime ExpiresAt { get; set; }
         public bool MustChangePassword { get; set; }
+        public bool RequiresTwoFactor { get; set; }
+        public string? TwoFactorChallengeToken { get; set; }
     }
 
     public class RefreshTokenRequestDto
@@ -52,6 +54,38 @@ namespace EMS.Application.DTOs
         public string Email { get; set; } = string.Empty;
         public string Token { get; set; } = string.Empty;
         public string NewPassword { get; set; } = string.Empty;
+    }
+
+    public class VerifyTwoFactorDto
+    {
+        public string ChallengeToken { get; set; } = string.Empty;
+        public string Code { get; set; } = string.Empty;
+        public bool IsRecoveryCode { get; set; }
+    }
+
+    public class EnableTwoFactorDto
+    {
+        public string Code { get; set; } = string.Empty;
+    }
+
+    public class DisableTwoFactorDto
+    {
+        public string CurrentPassword { get; set; } = string.Empty;
+        public string Code { get; set; } = string.Empty;
+    }
+
+    public class TwoFactorSetupDto
+    {
+        public string Secret { get; set; } = string.Empty;
+        public string OtpAuthUri { get; set; } = string.Empty;
+        public string Issuer { get; set; } = string.Empty;
+        public string Account { get; set; } = string.Empty;
+    }
+
+    public class TwoFactorStatusDto
+    {
+        public bool Enabled { get; set; }
+        public int RemainingRecoveryCodes { get; set; }
     }
 
     public class EmployeeInviteDto
@@ -79,6 +113,7 @@ namespace EMS.Application.DTOs
         public string Role { get; set; } = string.Empty;
         public bool IsActive { get; set; }
         public bool IsLockedOut { get; set; }
+        public bool TwoFactorEnabled { get; set; }
         public DateTime? LockoutEndUtc { get; set; }
         public DateTime CreatedDate { get; set; }
         public Guid? LinkedEmployeeId { get; set; }

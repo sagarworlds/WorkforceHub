@@ -18,6 +18,7 @@ namespace EMS.API.Middleware
         private static readonly string[] CsrfExemptPaths =
         {
             "/api/auth/login",
+            "/api/auth/verify-2fa",
             "/api/auth/register",
             "/api/auth/forgot-password",
             "/api/auth/reset-password"

@@ -30,5 +30,18 @@ namespace EMS.API.Controllers
             var logs = await _auditLogService.GetLogsAsync(tableName, action, userId, limit);
             return Ok(logs);
         }
+
+        [HttpGet("paged")]
+        public async Task<ActionResult<PagedResult<AuditLogDto>>> GetPaged(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 15,
+            [FromQuery] string? tableName = null,
+            [FromQuery] string? action = null,
+            [FromQuery] Guid? userId = null,
+            [FromQuery] string? search = null)
+        {
+            var result = await _auditLogService.GetPagedAsync(page, pageSize, tableName, action, userId, search);
+            return Ok(result);
+        }
     }
 }

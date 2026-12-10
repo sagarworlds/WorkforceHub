@@ -36,7 +36,12 @@ namespace EMS.Infrastructure.Persistence
             configuration ??= scope.ServiceProvider.GetService<IConfiguration>();
             var logger = scope.ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("DatabaseInitializer");
 
-            if (context.Database.IsRelational())
+            var isSqlite = string.Equals(
+                context.Database.ProviderName,
+                "Microsoft.EntityFrameworkCore.Sqlite",
+                StringComparison.OrdinalIgnoreCase);
+
+            if (isSqlite)
             {
                 await context.Database.MigrateAsync();
             }

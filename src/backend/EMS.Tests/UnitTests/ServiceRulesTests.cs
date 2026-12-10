@@ -338,6 +338,97 @@ namespace EMS.Tests.UnitTests
             Assert.True(rootAdmin.IsEmailVerified);
         }
 
+        [Fact]
+        public void TotpHelper_And_AesGcmSecretProtector_WorkEndToEnd()
+        {
+            var secret = TotpHelper.GenerateSecret();
+            Assert.True(secret.Length >= 32);
+
+            var otpAuthUri = TotpHelper.BuildOtpAuthUri("WorkforceHub", "user@ems.com", secret);
+            Assert.StartsWith("otpauth://totp/WorkforceHub:user%40ems.com?secret=", otpAuthUri);
+
+            var now = DateTimeOffset.UtcNow;
+            var code = TotpHelper.ComputeCode(secret, now);
+            Assert.Equal(6, code.Length);
+            Assert.True(TotpHelper.VerifyCode(secret, code, now));
+            Assert.True(TotpHelper.VerifyCode(secret, code, now.AddSeconds(30)));
+            var wrongCode = code == "000000" ? "111111" : "000000";
+            Assert.False(TotpHelper.VerifyCode(secret, wrongCode, now));
+
+            var (plainCodes, hashedJson) = TotpHelper.GenerateRecoveryCodes(8);
+            Assert.Equal(8, plainCodes.Count);
+            Assert.Equal(8, TotpHelper.CountRemainingRecoveryCodes(hashedJson));
+
+            Assert.True(TotpHelper.TryConsumeRecoveryCode(plainCodes[0], hashedJson, out var updatedJson));
+            Assert.Equal(7, TotpHelper.CountRemainingRecoveryCodes(updatedJson));
+            Assert.False(TotpHelper.TryConsumeRecoveryCode(plainCodes[0], updatedJson, out _));
+
+            var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>
+                {
+                    ["Jwt:Key"] = "Fallback_Jwt_Signing_Key_At_Least_32_Chars!",
+                    ["Security:EncryptionKey"] = "Dedicated_Encryption_Key_At_Least_32_Chars!"
+                })
+                .Build();
+            var protector = new EMS.Infrastructure.Security.AesGcmSecretProtector(config);
+
+            var encrypted1 = protector.Protect(secret);
+            var encrypted2 = protector.Protect(secret);
+            Assert.StartsWith("ENC$AESGCM$", encrypted1);
+            Assert.NotEqual(encrypted1, encrypted2);
+            Assert.Equal(secret, protector.Unprotect(encrypted1));
+
+            // Tampering with ciphertext must fail GCM authentication
+            var tampered = encrypted1[..^2] + (encrypted1.EndsWith("AA", StringComparison.Ordinal) ? "BB" : "AA");
+            Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => protector.Unprotect(tampered));
+
+            // Distinct Jwt:Key alone must not decrypt Security:EncryptionKey ciphertexts
+            var fallbackOnlyConfig = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>
+                {
+                    ["Jwt:Key"] = "Fallback_Jwt_Signing_Key_At_Least_32_Chars!"
+                })
+                .Build();
+            var fallbackProtector = new EMS.Infrastructure.Security.AesGcmSecretProtector(fallbackOnlyConfig);
+            Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => fallbackProtector.Unprotect(encrypted1));
+        }
+
+        [Fact]
+        public async Task AuditLogService_GetPagedAsync_FiltersAndSearchesServerSide()
+        {
+            var auditRepo = new GenericRepository<AuditLog>(_context);
+            var userRepo = new GenericRepository<ApplicationUser>(_context);
+            var role = new ApplicationRole { Id = Guid.NewGuid(), Name = "Employee" };
+            var actor = new ApplicationUser
+            {
+                Id = Guid.NewGuid(),
+                UserName = "auditactor",
+                Email = "auditactor@ems.com",
+                PasswordHash = "hash",
+                FullName = "Audit Actor",
+                RoleId = role.Id,
+                IsActive = true
+            };
+            _context.Roles.Add(role);
+            _context.Users.Add(actor);
+            _context.AuditLogs.AddRange(
+                new AuditLog { Id = Guid.NewGuid(), UserId = actor.Id, TableName = "Employee", Action = "Added", RecordId = "emp-1", NewValue = "{\"name\":\"Alpha\"}", Timestamp = DateTime.UtcNow.AddMinutes(-3) },
+                new AuditLog { Id = Guid.NewGuid(), UserId = actor.Id, TableName = "Employee", Action = "Added", RecordId = "emp-2", NewValue = "{\"name\":\"Beta\"}", Timestamp = DateTime.UtcNow.AddMinutes(-2) },
+                new AuditLog { Id = Guid.NewGuid(), UserId = actor.Id, TableName = "Department", Action = "Modified", RecordId = "dept-1", NewValue = "{\"name\":\"Ops\"}", Timestamp = DateTime.UtcNow.AddMinutes(-1) }
+            );
+            await _context.SaveChangesAsync();
+
+            var auditService = new AuditLogService(auditRepo, userRepo);
+            var page1 = await auditService.GetPagedAsync(1, 1, tableName: "Employee", action: "Added", search: "auditactor");
+            Assert.Equal(2, page1.TotalCount);
+            Assert.Single(page1.Items);
+            Assert.Equal("auditactor", page1.Items[0].UserName);
+
+            var payloadFiltered = await auditService.GetPagedAsync(1, 10, search: "Beta");
+            Assert.Equal(1, payloadFiltered.TotalCount);
+            Assert.Equal("emp-2", payloadFiltered.Items[0].RecordId);
+        }
+
         private async Task<(Employee emp, Department dept)> SeedEmployeeAsync(string email)
         {
             var dept = new Department { Id = Guid.NewGuid(), Name = $"Dept-{Guid.NewGuid():N}", IsActive = true };

@@ -16,12 +16,15 @@ export class LoginComponent implements OnInit {
   private router = inject(Router);
 
   credentials = { username: '', password: '' };
+  mfaChallengeToken: string | null = null;
+  mfaCode = '';
+  useRecoveryCode = false;
   errorMessage = '';
   isLoading = false;
 
   ngOnInit(): void {
     if (this.authService.isAuthenticated()) {
-      this.router.navigate(['/dashboard']);
+      this.router.navigate([this.authService.mustChangePassword() ? '/change-password' : '/dashboard']);
     }
   }
 
@@ -33,6 +36,12 @@ export class LoginComponent implements OnInit {
     this.authService.login(this.credentials).subscribe({
       next: (res) => {
         this.isLoading = false;
+        if (res.requiresTwoFactor && res.twoFactorChallengeToken) {
+          this.mfaChallengeToken = res.twoFactorChallengeToken;
+          this.mfaCode = '';
+          this.useRecoveryCode = false;
+          return;
+        }
         this.router.navigate([res.mustChangePassword ? '/change-password' : '/dashboard']);
       },
       error: (err) => {
@@ -40,5 +49,35 @@ export class LoginComponent implements OnInit {
         this.errorMessage = err?.error?.detail || 'Invalid username or password';
       }
     });
+  }
+
+  onVerifyTwoFactor(): void {
+    if (this.isLoading || !this.mfaChallengeToken) return;
+    this.isLoading = true;
+    this.errorMessage = '';
+
+    this.authService
+      .verifyTwoFactor({
+        challengeToken: this.mfaChallengeToken,
+        code: this.mfaCode.trim(),
+        isRecoveryCode: this.useRecoveryCode
+      })
+      .subscribe({
+        next: (res) => {
+          this.isLoading = false;
+          this.router.navigate([res.mustChangePassword ? '/change-password' : '/dashboard']);
+        },
+        error: (err) => {
+          this.isLoading = false;
+          this.errorMessage = err?.error?.detail || 'Invalid authenticator or recovery code';
+        }
+      });
+  }
+
+  cancelTwoFactor(): void {
+    this.mfaChallengeToken = null;
+    this.mfaCode = '';
+    this.useRecoveryCode = false;
+    this.errorMessage = '';
   }
 }

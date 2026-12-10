@@ -144,4 +144,30 @@ namespace EMS.Application.Validations
                 .ApplyStrongPasswordRules("New password");
         }
     }
+
+    public class VerifyTwoFactorDtoValidator : AbstractValidator<VerifyTwoFactorDto>
+    {
+        public VerifyTwoFactorDtoValidator()
+        {
+            RuleFor(x => x.ChallengeToken).NotEmpty().MaximumLength(128);
+            RuleFor(x => x.Code).NotEmpty().MaximumLength(32);
+        }
+    }
+
+    public class EnableTwoFactorDtoValidator : AbstractValidator<EnableTwoFactorDto>
+    {
+        public EnableTwoFactorDtoValidator()
+        {
+            RuleFor(x => x.Code).NotEmpty().MaximumLength(16);
+        }
+    }
+
+    public class DisableTwoFactorDtoValidator : AbstractValidator<DisableTwoFactorDto>
+    {
+        public DisableTwoFactorDtoValidator()
+        {
+            RuleFor(x => x.CurrentPassword).NotEmpty().MaximumLength(200);
+            RuleFor(x => x.Code).NotEmpty().MaximumLength(32);
+        }
+    }
 }

@@ -116,6 +116,13 @@
                 {{ user.isActive ? 'Active' : 'Inactive' }}
               </span>
               <span
+                *ngIf="user.twoFactorEnabled"
+                class="badge badge-info"
+                style="margin-left: 0.35rem;"
+              >
+                2FA
+              </span>
+              <span
                 *ngIf="user.isLockedOut"
                 class="badge badge-warning"
                 style="margin-left: 0.35rem;"
@@ -133,6 +140,14 @@
                   (click)="unlockUser(user)"
                 >
                   Unlock
+                </button>
+                <button
+                  *ngIf="user.twoFactorEnabled"
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  (click)="resetTwoFactor(user)"
+                >
+                  Reset 2FA
                 </button>
                 <button
                   type="button"

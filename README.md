@@ -8,8 +8,8 @@ A full-stack Employee Management System built with a **Clean Architecture** ASP.
 
 ### Backend (ASP.NET Core `.NET 10`)
 * **Architecture**: Clean Architecture (`EMS.Domain`, `EMS.Application`, `EMS.Infrastructure`, `EMS.API`, `EMS.Tests`)
-* **Database**: Entity Framework Core with SQLite (`EMS.db`)
-* **Authentication & Security**: Short-lived 15-minute access JWTs + rotating 7-day SHA-256 refresh tokens (with reuse detection) delivered via `HttpOnly; SameSite=Strict` cookies (plus `Bearer` API client support), `XSRF-TOKEN` double-submit CSRF protection, per-request token-version revocation (`TokenVersion`), PBKDF2-SHA256 salted password hashing (`Pbkdf2PasswordHasher`), 12-character strong password validation, 5-attempt account lockout (with Admin unlock UX), fixed-window auth rate limiting, security headers + HSTS, role-based & ownership authorization, and global `ProblemDetails` exception handling
+* **Database**: Entity Framework Core with SQLite (`EMS.db`) by default, plus optional PostgreSQL (`Npgsql.EntityFrameworkCore.PostgreSQL`) via `Database:Provider`
+* **Authentication & Security**: Short-lived 15-minute access JWTs + rotating 7-day SHA-256 refresh tokens (with reuse detection) delivered via `HttpOnly; SameSite=Strict` cookies (plus `Bearer` API client support), RFC 6238 **TOTP Two-Factor Authentication** with HKDF + AES-256-GCM encrypted secrets (`Security:EncryptionKey`) and 8 single-use recovery codes, `XSRF-TOKEN` double-submit CSRF protection, per-request token-version revocation (`TokenVersion`), PBKDF2-SHA256 salted password hashing (`Pbkdf2PasswordHasher`), 12-character strong password validation, 5-attempt account lockout (with Admin unlock UX), fixed-window auth rate limiting, security headers + HSTS, role-based & ownership authorization, and global `ProblemDetails` exception handling
 * **Email Workflows**: Configurable SMTP delivery (`SmtpEmailSender`) for onboarding invitation codes and self-service `/forgot-password` -> `/reset-password` recovery (with generic non-enumerating responses)
 * **Pagination & Performance**: SQL-side `GetPagedAsync` filtering, sorting, and counting across Employees, Leave Requests, Attendance, User Accounts, and Audit Logs
 * **Validation & Mapping**: FluentValidation (`ValidationFilter`) and explicit static entity mapping extensions (`EntityMappings`)
@@ -25,9 +25,9 @@ A full-stack Employee Management System built with a **Clean Architecture** ASP.
 
 ## Key Features
 
-* **Authentication & Invite-Gated Onboarding**: Login (`/login`) with 5-attempt lockout/rate-limiting, strong 12-character password rules, and self-registration (`/register`) requiring an Admin-issued single-use **Invitation Code** (`POST /api/Employees/{id}/invite`) to link to an existing unlinked employee profile.
-* **Admin Panel & User Management**: Employee CRUD with login-account link visibility and single-use Invite generation, User Account provisioning/activation + lockout badge/Unlock (`/users`), Department & Designation management, company-wide Pending Leave Queue + full leave history, attendance administration, and an **Audit Log Viewer** (`/audit-logs`) with actor/payload inspection.
-* **Self Service (Available to both Employees and Admins)**: Personal profile (`/my-profile`), daily Clock-In/Clock-Out (`/attendance`), leave requests (`/leave`, `/leave/new`) with annual leave balance tracking, CSV report exports, change password (`/change-password`), and live role-specific dashboard metrics.
+* **Authentication, MFA, & Invite-Gated Onboarding**: Login (`/login`) with two-step TOTP/recovery-code verification, 5-attempt lockout/rate-limiting, self-service `/forgot-password` -> `/reset-password` recovery, strong 12-character password rules, and self-registration (`/register`) requiring an Admin-issued single-use **Invitation Code** (`POST /api/Employees/{id}/invite`) to link to an existing unlinked employee profile.
+* **Admin Panel & User Management**: Employee CRUD with login-account link visibility and single-use Invite generation, User Account provisioning/activation + `2FA`/`Locked` badges, `Unlock`, and `Reset 2FA` (`/users`), Department & Designation management, company-wide Pending Leave Queue + full leave history, attendance administration, and a server-paginated **Audit Log Viewer** (`/audit-logs`) with actor/payload inspection.
+* **Self Service (Available to both Employees and Admins)**: Personal profile (`/my-profile`), daily Clock-In/Clock-Out (`/attendance`), leave requests (`/leave`, `/leave/new`) with annual leave balance tracking, CSV report exports, **Account Security** (`/change-password` for password rotation + TOTP 2FA setup/recovery codes/disable), and live role-specific dashboard metrics.
 * **Server-Enforced Business Rules**:
   * Duplicate email/department/designation checks (`409 Conflict`)
   * Referential protection preventing deleting departments/designations with assigned employees
@@ -71,7 +71,7 @@ src/
   $env:BOOTSTRAP_ADMIN_PASSWORD="StrongInitialAdminPass#2026"
   docker compose up --build -d
   ```
-  * Serves the Angular SPA + `/api` reverse proxy at `http://localhost:8080` via non-root containers (`nginxinc/nginx-unprivileged` + `aspnet:10.0`). Set `Email__SmtpHost` / `SMTP_*` env vars to enable outbound invite & password-reset emails.
+  * Serves the Angular SPA + `/api` reverse proxy at `http://localhost:8080` via non-root containers (`nginxinc/nginx-unprivileged` + `aspnet:10.0`). Set `Email__SmtpHost` / `SMTP_*` env vars to enable outbound invite & password-reset emails, `SECURITY_ENCRYPTION_KEY` (`>= 32` chars) to separate TOTP encryption keys from `JWT_KEY`, and run with `--profile postgres` (`DATABASE_PROVIDER=PostgreSQL` and `CONNECTION_STRING=...`) to use PostgreSQL instead of SQLite.
 
 ### 2. Run the Backend API
 Migrations and initial seeding run automatically on startup via `DatabaseInitializer.InitializeAsync`:

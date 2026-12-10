@@ -1,6 +1,7 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Subscription } from 'rxjs';
 import { AuditLogService, AuditLog } from '../audit-log.service';
 import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
 
@@ -14,11 +15,13 @@ export class AuditLogListComponent implements OnInit {
   private auditLogService = inject(AuditLogService);
 
   logs: AuditLog[] = [];
+  totalItems = 0;
   searchTerm = '';
   tableFilter = '';
   actionFilter = '';
   currentPage = 1;
   readonly pageSize = 15;
+  private loadSub?: Subscription;
 
   isLoading = false;
   errorMessage = '';
@@ -30,53 +33,61 @@ export class AuditLogListComponent implements OnInit {
     'Designation',
     'Attendance',
     'LeaveRequest',
-    'ApplicationUser'
+    'ApplicationUser',
+    'Authentication',
+    'Authorization'
+  ];
+
+  readonly actionOptions = [
+    'Added',
+    'Modified',
+    'Deleted',
+    'LoginSuccess',
+    'LoginFailed',
+    'AccountLocked',
+    'AccessDenied',
+    'PasswordChanged',
+    'PasswordResetRequested',
+    'PasswordResetCompleted',
+    'InviteGenerated',
+    'CsvExported',
+    'TwoFactorEnabled',
+    'TwoFactorDisabled',
+    'Logout'
   ];
 
   ngOnInit(): void {
     this.loadLogs();
   }
 
-  get filteredLogs(): AuditLog[] {
-    const query = this.searchTerm.trim().toLowerCase();
-    return this.logs.filter(log => {
-      const matchesTable = !this.tableFilter || log.tableName === this.tableFilter;
-      const matchesAction = !this.actionFilter || log.action === this.actionFilter;
-      const matchesQuery =
-        !query ||
-        log.userName.toLowerCase().includes(query) ||
-        log.tableName.toLowerCase().includes(query) ||
-        (log.recordId?.toLowerCase().includes(query) ?? false) ||
-        (log.newValue?.toLowerCase().includes(query) ?? false) ||
-        (log.oldValue?.toLowerCase().includes(query) ?? false) ||
-        (log.ipAddress?.toLowerCase().includes(query) ?? false);
-      return matchesTable && matchesAction && matchesQuery;
-    });
-  }
-
-  get pagedLogs(): AuditLog[] {
-    const start = (this.currentPage - 1) * this.pageSize;
-    return this.filteredLogs.slice(start, start + this.pageSize);
-  }
-
   loadLogs(): void {
+    this.loadSub?.unsubscribe();
     this.isLoading = true;
     this.errorMessage = '';
-    this.auditLogService.getLogs().subscribe({
-      next: (data) => {
-        this.logs = data;
-        this.isLoading = false;
-      },
-      error: (err) => {
-        console.error('Failed to load audit logs', err);
-        this.errorMessage = err?.error?.detail || 'Failed to load audit trail.';
-        this.isLoading = false;
-      }
-    });
+    this.loadSub = this.auditLogService
+      .getLogsPaged(this.currentPage, this.pageSize, this.tableFilter, this.actionFilter, this.searchTerm)
+      .subscribe({
+        next: (res) => {
+          this.logs = res.items;
+          this.totalItems = res.totalCount;
+          this.isLoading = false;
+        },
+        error: (err) => {
+          console.error('Failed to load audit logs', err);
+          this.errorMessage = err?.error?.detail || 'Failed to load audit trail.';
+          this.isLoading = false;
+        }
+      });
   }
 
   onFilterChange(): void {
     this.currentPage = 1;
+    this.loadLogs();
+  }
+
+  onPageChange(page: number): void {
+    this.currentPage = page;
+    this.loadLogs();
   }
 
   inspect(log: AuditLog): void {

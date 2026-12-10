@@ -11,6 +11,20 @@ export interface AuthResponse {
   role: string;
   expiresAt?: string;
   mustChangePassword?: boolean;
+  requiresTwoFactor?: boolean;
+  twoFactorChallengeToken?: string | null;
+}
+
+export interface TwoFactorSetupResponse {
+  secret: string;
+  otpAuthUri: string;
+  issuer: string;
+  account: string;
+}
+
+export interface TwoFactorStatusResponse {
+  enabled: boolean;
+  remainingRecoveryCodes: number;
 }
 
 export interface RegisterRequest {
@@ -89,7 +103,55 @@ export class AuthService {
       .post<AuthResponse>(`${environment.apiUrl}/api/Auth/login?useCookie=true`, credentials, {
         withCredentials: true
       })
+      .pipe(
+        tap(res => {
+          if (!res.requiresTwoFactor) {
+            this.setSessionFromResponse(res);
+          }
+        })
+      );
+  }
+
+  verifyTwoFactor(payload: {
+    challengeToken: string;
+    code: string;
+    isRecoveryCode: boolean;
+  }): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${environment.apiUrl}/api/Auth/verify-2fa?useCookie=true`, payload, {
+        withCredentials: true
+      })
       .pipe(tap(res => this.setSessionFromResponse(res)));
+  }
+
+  getTwoFactorStatus(): Observable<TwoFactorStatusResponse> {
+    return this.http.get<TwoFactorStatusResponse>(`${environment.apiUrl}/api/Auth/2fa/status`, {
+      withCredentials: true
+    });
+  }
+
+  setupTwoFactor(): Observable<TwoFactorSetupResponse> {
+    return this.http.post<TwoFactorSetupResponse>(
+      `${environment.apiUrl}/api/Auth/2fa/setup`,
+      {},
+      { withCredentials: true }
+    );
+  }
+
+  enableTwoFactor(code: string): Observable<{ message: string; recoveryCodes: string[] }> {
+    return this.http.post<{ message: string; recoveryCodes: string[] }>(
+      `${environment.apiUrl}/api/Auth/2fa/enable`,
+      { code },
+      { withCredentials: true }
+    );
+  }
+
+  disableTwoFactor(currentPassword: string, code: string): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(
+      `${environment.apiUrl}/api/Auth/2fa/disable`,
+      { currentPassword, code },
+      { withCredentials: true }
+    );
   }
 
   refreshSession(): Observable<boolean> {
