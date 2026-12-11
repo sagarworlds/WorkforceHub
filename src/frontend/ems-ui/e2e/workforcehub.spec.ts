@@ -307,4 +307,74 @@ test.describe('WorkforceHub E2E', () => {
     await expect(page.locator('[role="dialog"]')).toContainText('TwoFactorEnabled');
     await page.click('[role="dialog"] button:has-text("Close")');
   });
+
+  test('holidays schedule, working-day leave calculation, monthly timesheet export, notification bell, and organization signup', async ({ page }) => {
+    await page.goto('/login');
+    await page.fill('#username', 'admin');
+    await page.fill('#password', 'Admin123!');
+    await page.click('button[type="submit"]');
+    await expect(page).toHaveURL(/\/dashboard/);
+    await expect(page.locator('[data-testid="workspace-org-badge"]')).toContainText('Default Organization');
+
+    // Open Notification Bell drawer cleanly from workspace topbar
+    await page.click('[data-testid="notification-bell-btn"]');
+    await expect(page.locator('[data-testid="notification-drawer"]')).toContainText('Notifications');
+    await page.click('[data-testid="notification-bell-btn"]');
+
+    // Create a Company Holiday on Wednesday July 7, 2027
+    await page.click('a[routerLink="/holidays"]');
+    await expect(page).toHaveURL(/\/holidays/);
+    await page.fill('#holidayName', 'Midweek Founder Day');
+    await page.fill('#holidayDate', '2027-07-07');
+    await page.click('button:has-text("Add Holiday")');
+    await expect(page.locator('table')).toContainText('Midweek Founder Day');
+
+    // Verify /leave/new excludes the Wednesday holiday from Mon..Fri working days (5 - 1 = 4)
+    await page.goto('/leave/new');
+    await page.fill('#startDate', '2027-07-05');
+    await page.fill('#endDate', '2027-07-09');
+    await expect(page.locator('[data-testid="working-days-preview"]')).toContainText('4 day(s)');
+
+    // Verify /leave-calendar displays the July 2027 company holiday badge
+    await page.click('a[routerLink="/leave-calendar"]');
+    const monthLabel = page.locator('[data-testid="calendar-month-label"]');
+    await expect(monthLabel).toBeVisible();
+    for (let step = 0; step < 12; step++) {
+      const heading = await monthLabel.innerText();
+      if (/July 2027/i.test(heading)) break;
+      await Promise.all([
+        page.waitForResponse(r => r.url().includes('/api/LeaveRequests/calendar')),
+        page.click('button:has-text("Next")')
+      ]);
+    }
+    await expect(page.locator('.calendar-grid')).toContainText('Midweek Founder Day');
+
+    // Verify Monthly Timesheet CSV export download from /attendance
+    await page.click('a[routerLink="/attendance"]');
+    const [timesheetDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('[data-testid="export-timesheet-btn"]')
+    ]);
+    expect(timesheetDownload.suggestedFilename()).toMatch(/^monthly-timesheet-.*\.csv$/);
+
+    // Log out and onboard a brand-new isolated organization workspace
+    await page.click('button.logout-btn');
+    await expect(page).toHaveURL(/\/login/);
+    await page.click('a[routerLink="/register-organization"]');
+    await expect(page).toHaveURL(/\/register-organization/);
+
+    await page.fill('#organizationName', 'Northwind Labs');
+    await page.fill('#organizationSlug', 'northwind');
+    await page.fill('#fullName', 'Northwind Admin');
+    await page.fill('#adminEmail', 'admin@northwind.io');
+    await page.fill('#adminUsername', 'nwadmin');
+    await page.fill('#password', 'NorthwindPass#2026!');
+    await page.click('button[type="submit"]');
+
+    await expect(page).toHaveURL(/\/dashboard/);
+    await expect(page.locator('[data-testid="workspace-org-badge"]')).toContainText('Northwind Labs (@northwind)');
+
+    await page.click('a[routerLink="/employees"]');
+    await expect(page.locator('table')).toHaveCount(0);
+  });
 });

@@ -14,5 +14,6 @@ namespace EMS.Application.Interfaces.Services
         Task<IEnumerable<AttendanceDto>> GetByEmployeeIdAsync(Guid employeeId);
         Task<AttendanceDto> RecordAttendanceAsync(CreateAttendanceDto dto, bool isAdmin = false);
         Task<bool> UpdateAttendanceAsync(Guid id, UpdateAttendanceDto dto, bool isAdmin = false);
+        Task<IEnumerable<MonthlyTimesheetRowDto>> GetMonthlyTimesheetAsync(int year, int month, Guid? departmentId = null);
     }
 }

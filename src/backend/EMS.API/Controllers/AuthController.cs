@@ -19,7 +19,7 @@ namespace EMS.API.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
-    public class AuthController : ControllerBase
+    public partial class AuthController : ControllerBase
     {
         private const int MaxFailedLoginAttempts = 5;
         private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
@@ -31,6 +31,7 @@ namespace EMS.API.Controllers
         private readonly IGenericRepository<ApplicationRole> _roleRepository;
         private readonly IGenericRepository<Employee> _employeeRepository;
         private readonly IGenericRepository<RefreshToken> _refreshTokenRepository;
+        private readonly IGenericRepository<Organization> _organizationRepository;
         private readonly ITokenService _tokenService;
         private readonly IPasswordHasher _passwordHasher;
         private readonly ISecretProtector _secretProtector;
@@ -38,24 +39,28 @@ namespace EMS.API.Controllers
         private readonly ISecurityAuditLogger _securityAuditLogger;
         private readonly IEmailSender _emailSender;
         private readonly IConfiguration _configuration;
+        private readonly IHttpClientFactory? _httpClientFactory;
 
         public AuthController(
             IGenericRepository<ApplicationUser> userRepository,
             IGenericRepository<ApplicationRole> roleRepository,
             IGenericRepository<Employee> employeeRepository,
             IGenericRepository<RefreshToken> refreshTokenRepository,
+            IGenericRepository<Organization> organizationRepository,
             ITokenService tokenService,
             IPasswordHasher passwordHasher,
             ISecretProtector secretProtector,
             ICurrentUserService currentUser,
             ISecurityAuditLogger securityAuditLogger,
             IEmailSender emailSender,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            IHttpClientFactory? httpClientFactory = null)
         {
             _userRepository = userRepository;
             _roleRepository = roleRepository;
             _employeeRepository = employeeRepository;
             _refreshTokenRepository = refreshTokenRepository;
+            _organizationRepository = organizationRepository;
             _tokenService = tokenService;
             _passwordHasher = passwordHasher;
             _secretProtector = secretProtector;
@@ -63,6 +68,7 @@ namespace EMS.API.Controllers
             _securityAuditLogger = securityAuditLogger;
             _emailSender = emailSender;
             _configuration = configuration;
+            _httpClientFactory = httpClientFactory;
         }
 
         [AllowAnonymous]
@@ -73,8 +79,7 @@ namespace EMS.API.Controllers
             [FromQuery] bool useCookie = false)
         {
             var normalizedUsername = loginDto.Username.Trim().ToLowerInvariant();
-            var users = await _userRepository.FindAsync(u => u.UserName.ToLower() == normalizedUsername);
-            var user = users.FirstOrDefault();
+            var user = await ResolveUserForUnscopedAuthAsync(normalizedUsername, byEmail: false, loginDto.OrganizationSlug);
 
             if (user != null && user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow)
             {
@@ -83,7 +88,8 @@ namespace EMS.API.Controllers
                     "LoginBlockedLocked",
                     user.Id,
                     user.Id.ToString(),
-                    new { userName = user.UserName });
+                    new { userName = user.UserName },
+                    organizationId: user.OrganizationId);
 
                 return Unauthorized(new ProblemDetails
                 {
@@ -125,7 +131,8 @@ namespace EMS.API.Controllers
                         lockedNow ? "AccountLocked" : "LoginFailed",
                         user.Id,
                         user.Id.ToString(),
-                        new { userName = user.UserName, failedAttempts = user.FailedLoginCount });
+                        new { userName = user.UserName, failedAttempts = user.FailedLoginCount },
+                        organizationId: user.OrganizationId);
                 }
                 else
                 {
@@ -152,7 +159,8 @@ namespace EMS.API.Controllers
                     "LoginBlockedInactive",
                     user.Id,
                     user.Id.ToString(),
-                    new { userName = user.UserName });
+                    new { userName = user.UserName },
+                    organizationId: user.OrganizationId);
 
                 return StatusCode(403, new ProblemDetails
                 {
@@ -193,7 +201,8 @@ namespace EMS.API.Controllers
                     "Authentication",
                     "MfaChallengeIssued",
                     user.Id,
-                    user.Id.ToString());
+                    user.Id.ToString(),
+                    organizationId: user.OrganizationId);
 
                 return Ok(new AuthResponseDto
                 {
@@ -212,7 +221,8 @@ namespace EMS.API.Controllers
                 "LoginSuccess",
                 user.Id,
                 user.Id.ToString(),
-                new { userName = user.UserName, role = role.Name, cookieMode = useCookie });
+                new { userName = user.UserName, role = role.Name, cookieMode = useCookie },
+                organizationId: user.OrganizationId);
 
             return Ok(response);
         }
@@ -225,7 +235,8 @@ namespace EMS.API.Controllers
             [FromQuery] bool useCookie = false)
         {
             var challengeHash = InviteCodeHelper.HashCode(dto.ChallengeToken);
-            var user = (await _userRepository.FindAsync(u => u.MfaChallengeTokenHash == challengeHash))
+            var user = (await _userRepository.QueryUnscopedAsync(q =>
+                q.Where(u => u.MfaChallengeTokenHash == challengeHash)))
                 .FirstOrDefault();
 
             if (user == null ||
@@ -303,7 +314,8 @@ namespace EMS.API.Controllers
                     "Authentication",
                     lockedNow ? "AccountLocked" : "TwoFactorFailed",
                     user.Id,
-                    user.Id.ToString());
+                    user.Id.ToString(),
+                    organizationId: user.OrganizationId);
 
                 return Unauthorized(new ProblemDetails
                 {
@@ -337,7 +349,8 @@ namespace EMS.API.Controllers
                 "LoginSuccessMfa",
                 user.Id,
                 user.Id.ToString(),
-                new { usedRecovery, cookieMode = useCookie });
+                new { usedRecovery, cookieMode = useCookie },
+                organizationId: user.OrganizationId);
 
             return Ok(response);
         }
@@ -522,7 +535,9 @@ namespace EMS.API.Controllers
             }
 
             var tokenHash = InviteCodeHelper.HashCode(rawToken);
-            var stored = (await _refreshTokenRepository.FindAsync(t => t.TokenHash == tokenHash)).FirstOrDefault();
+            var stored = (await _refreshTokenRepository.QueryUnscopedAsync(q =>
+                q.Where(t => t.TokenHash == tokenHash)))
+                .FirstOrDefault();
             if (stored == null)
             {
                 if (hasCookie) ClearAuthCookies();
@@ -538,7 +553,9 @@ namespace EMS.API.Controllers
             {
                 // Reuse of an already rotated/revoked token triggers full session revocation
                 await RevokeUserRefreshTokensAsync(stored.UserId);
-                var compromisedUser = await _userRepository.GetByIdAsync(stored.UserId);
+                var compromisedUser = (await _userRepository.QueryUnscopedAsync(q =>
+                    q.Where(u => u.Id == stored.UserId)))
+                    .FirstOrDefault();
                 if (compromisedUser != null)
                 {
                     compromisedUser.TokenVersion++;
@@ -550,7 +567,8 @@ namespace EMS.API.Controllers
                     "Authentication",
                     "RefreshTokenReuseDetected",
                     stored.UserId,
-                    stored.UserId.ToString());
+                    stored.UserId.ToString(),
+                    organizationId: stored.OrganizationId);
 
                 if (hasCookie) ClearAuthCookies();
                 return Unauthorized(new ProblemDetails
@@ -572,7 +590,9 @@ namespace EMS.API.Controllers
                 });
             }
 
-            var user = await _userRepository.GetByIdAsync(stored.UserId);
+            var user = (await _userRepository.QueryUnscopedAsync(q =>
+                q.Where(u => u.Id == stored.UserId)))
+                .FirstOrDefault();
             if (user == null || !user.IsActive)
             {
                 if (hasCookie) ClearAuthCookies();
@@ -603,7 +623,8 @@ namespace EMS.API.Controllers
                 "TokenRefreshed",
                 user.Id,
                 user.Id.ToString(),
-                new { cookieMode });
+                new { cookieMode },
+                organizationId: user.OrganizationId);
 
             return Ok(response);
         }
@@ -638,13 +659,32 @@ namespace EMS.API.Controllers
                 SetXsrfCookie(DateTimeOffset.UtcNow.Add(RefreshTokenLifetime));
             }
 
+            var org = await ResolveOrganizationSummaryAsync(user.OrganizationId);
+
             return Ok(new
             {
                 authenticated = true,
                 userId = user.Id,
                 userName = user.UserName,
                 role = _currentUser.Role ?? "Employee",
+                organizationId = user.OrganizationId,
+                organizationName = org.Name,
+                organizationSlug = org.Slug,
                 mustChangePassword = user.MustChangePassword
+            });
+        }
+
+        [Authorize]
+        [HttpGet("organization")]
+        public async Task<ActionResult<OrganizationSummaryDto>> GetCurrentOrganization()
+        {
+            var orgId = _currentUser.OrganizationId ?? SystemOrganizationIds.DefaultOrganizationId;
+            var org = await ResolveOrganizationSummaryAsync(orgId);
+            return Ok(new OrganizationSummaryDto
+            {
+                Id = orgId,
+                Name = org.Name,
+                Slug = org.Slug
             });
         }
 
@@ -691,8 +731,7 @@ namespace EMS.API.Controllers
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto dto)
         {
             var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
-            var user = (await _userRepository.FindAsync(u => u.Email.ToLower() == normalizedEmail))
-                .FirstOrDefault();
+            var user = await ResolveUserForUnscopedAuthAsync(normalizedEmail, byEmail: true, dto.OrganizationSlug);
 
             if (user != null && user.IsActive)
             {
@@ -716,7 +755,8 @@ namespace EMS.API.Controllers
                     "Authentication",
                     "PasswordResetRequested",
                     user.Id,
-                    user.Id.ToString());
+                    user.Id.ToString(),
+                    organizationId: user.OrganizationId);
             }
 
             return Ok(new
@@ -731,8 +771,7 @@ namespace EMS.API.Controllers
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto dto)
         {
             var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
-            var user = (await _userRepository.FindAsync(u => u.Email.ToLower() == normalizedEmail))
-                .FirstOrDefault();
+            var user = await ResolveUserForUnscopedAuthAsync(normalizedEmail, byEmail: true, dto.OrganizationSlug);
 
             if (user == null ||
                 !user.IsActive ||
@@ -742,7 +781,8 @@ namespace EMS.API.Controllers
                     "Authentication",
                     "PasswordResetRejected",
                     user?.Id,
-                    normalizedEmail);
+                    normalizedEmail,
+                    organizationId: user?.OrganizationId);
 
                 throw new BusinessRuleException("Invalid or expired password reset token.");
             }
@@ -763,7 +803,8 @@ namespace EMS.API.Controllers
                 "Authentication",
                 "PasswordResetCompleted",
                 user.Id,
-                user.Id.ToString());
+                user.Id.ToString(),
+                organizationId: user.OrganizationId);
 
             ClearAuthCookies();
             return Ok(new { message = "Password has been reset successfully. You may now sign in." });
@@ -778,12 +819,16 @@ namespace EMS.API.Controllers
             var employeeRole = roles.FirstOrDefault()
                 ?? throw new InvalidOperationException("Default 'Employee' role is missing from the database.");
 
+            var targetOrg = await ResolveOrganizationAsync(registerDto.OrganizationSlug)
+                ?? throw new BusinessRuleException("Specified organization was not found or is inactive.");
+
             var user = await CreateUserInternalAsync(
                 registerDto.Username,
                 registerDto.Email,
                 registerDto.Password,
                 registerDto.FullName,
                 employeeRole.Id,
+                targetOrg.Id,
                 isAdminCreated: false,
                 inviteCode: registerDto.InviteCode);
 
@@ -792,8 +837,59 @@ namespace EMS.API.Controllers
                 message = "User registered successfully.",
                 userId = user.Id,
                 userName = user.UserName,
-                role = employeeRole.Name
+                role = employeeRole.Name,
+                organizationId = targetOrg.Id,
+                organizationSlug = targetOrg.Slug
             });
+        }
+
+        [AllowAnonymous]
+        [EnableRateLimiting("auth")]
+        [HttpPost("register-organization")]
+        public async Task<ActionResult<AuthResponseDto>> RegisterOrganization(
+            [FromBody] RegisterOrganizationDto dto,
+            [FromQuery] bool useCookie = false)
+        {
+            var normalizedSlug = dto.OrganizationSlug.Trim().ToLowerInvariant();
+            var existingOrg = (await _organizationRepository.FindAsync(o => o.Slug.ToLower() == normalizedSlug))
+                .FirstOrDefault();
+            if (existingOrg != null)
+                throw new ConflictException($"Organization slug '{normalizedSlug}' is already in use.");
+
+            var roles = await _roleRepository.FindAsync(r => r.Name == "Admin");
+            var adminRole = roles.FirstOrDefault()
+                ?? throw new InvalidOperationException("Default 'Admin' role is missing from the database.");
+
+            var org = new Organization
+            {
+                Id = Guid.NewGuid(),
+                Name = dto.OrganizationName.Trim(),
+                Slug = normalizedSlug,
+                IsActive = true,
+                CreatedDate = DateTime.UtcNow
+            };
+            await _organizationRepository.AddAsync(org);
+            await _organizationRepository.SaveChangesAsync();
+
+            var adminUser = await CreateUserInternalAsync(
+                dto.AdminUsername,
+                dto.AdminEmail,
+                dto.Password,
+                dto.FullName,
+                adminRole.Id,
+                org.Id,
+                isAdminCreated: true);
+
+            var response = await IssueSessionResponseAsync(adminUser, adminRole, useCookie);
+            await _securityAuditLogger.LogAsync(
+                "Organization",
+                "OrganizationCreated",
+                adminUser.Id,
+                org.Id.ToString(),
+                new { orgName = org.Name, slug = org.Slug },
+                organizationId: org.Id);
+
+            return Ok(response);
         }
 
         [Authorize]
@@ -967,12 +1063,14 @@ namespace EMS.API.Controllers
             if (role == null)
                 throw new BusinessRuleException($"Role '{dto.RoleName}' does not exist.");
 
+            var targetOrgId = _currentUser.OrganizationId ?? SystemOrganizationIds.DefaultOrganizationId;
             var user = await CreateUserInternalAsync(
                 dto.Username,
                 dto.Email,
                 dto.Password,
                 dto.FullName,
                 role.Id,
+                targetOrgId,
                 isAdminCreated: true);
 
             return Ok(new
@@ -1084,29 +1182,74 @@ namespace EMS.API.Controllers
             }));
         }
 
+        private async Task<Organization?> ResolveOrganizationAsync(string? organizationSlug)
+        {
+            if (string.IsNullOrWhiteSpace(organizationSlug))
+            {
+                return await _organizationRepository.GetByIdAsync(SystemOrganizationIds.DefaultOrganizationId);
+            }
+
+            var normalized = organizationSlug.Trim().ToLowerInvariant();
+            return (await _organizationRepository.FindAsync(o =>
+                o.IsActive && o.Slug.ToLower() == normalized))
+                .FirstOrDefault();
+        }
+
+        private async Task<ApplicationUser?> ResolveUserForUnscopedAuthAsync(
+            string normalizedIdentifier,
+            bool byEmail,
+            string? organizationSlug)
+        {
+            var matches = await _userRepository.QueryUnscopedAsync(q => byEmail
+                ? q.Where(u => u.Email.ToLower() == normalizedIdentifier)
+                : q.Where(u => u.UserName.ToLower() == normalizedIdentifier));
+
+            if (!string.IsNullOrWhiteSpace(organizationSlug))
+            {
+                var org = await ResolveOrganizationAsync(organizationSlug);
+                return org == null ? null : matches.FirstOrDefault(u => u.OrganizationId == org.Id);
+            }
+
+            if (matches.Count == 1)
+                return matches[0];
+
+            return matches.FirstOrDefault(u => u.OrganizationId == SystemOrganizationIds.DefaultOrganizationId);
+        }
+
+        private async Task<(string Name, string Slug)> ResolveOrganizationSummaryAsync(Guid organizationId)
+        {
+            var org = await _organizationRepository.GetByIdAsync(organizationId);
+            return org != null
+                ? (org.Name, org.Slug)
+                : (SystemOrganizationIds.DefaultOrganizationName, SystemOrganizationIds.DefaultOrganizationSlug);
+        }
+
         private async Task<ApplicationUser> CreateUserInternalAsync(
             string username,
             string email,
             string password,
             string fullName,
             Guid roleId,
+            Guid organizationId,
             bool isAdminCreated,
             string? inviteCode = null)
         {
             var normalizedUsername = username.Trim().ToLowerInvariant();
             var normalizedEmail = email.Trim().ToLowerInvariant();
 
-            var existingUsers = await _userRepository.FindAsync(u =>
-                u.UserName.ToLower() == normalizedUsername || u.Email.ToLower() == normalizedEmail);
+            var existingUsers = await _userRepository.QueryUnscopedAsync(q => q.Where(u =>
+                u.OrganizationId == organizationId &&
+                (u.UserName.ToLower() == normalizedUsername || u.Email.ToLower() == normalizedEmail)));
 
             if (existingUsers.Any(u => u.UserName.ToLower() == normalizedUsername))
-                throw new ConflictException($"Username '{username}' is already taken.");
+                throw new ConflictException($"Username '{username}' is already taken in this organization.");
 
             if (existingUsers.Any(u => u.Email.ToLower() == normalizedEmail))
-                throw new ConflictException($"Email '{email}' is already registered.");
+                throw new ConflictException($"Email '{email}' is already registered in this organization.");
 
-            var matchingEmployees = await _employeeRepository.FindAsync(e =>
-                e.Email.ToLower() == normalizedEmail);
+            var matchingEmployees = await _employeeRepository.QueryUnscopedAsync(q => q.Where(e =>
+                e.OrganizationId == organizationId &&
+                e.Email.ToLower() == normalizedEmail));
             var employee = matchingEmployees.FirstOrDefault();
 
             var isVerified = isAdminCreated;
@@ -1148,6 +1291,7 @@ namespace EMS.API.Controllers
             var user = new ApplicationUser
             {
                 Id = Guid.NewGuid(),
+                OrganizationId = organizationId,
                 UserName = username.Trim(),
                 Email = email.Trim(),
                 PasswordHash = _passwordHasher.HashPassword(password),
@@ -1200,6 +1344,7 @@ namespace EMS.API.Controllers
             await _refreshTokenRepository.AddAsync(new RefreshToken
             {
                 Id = Guid.NewGuid(),
+                OrganizationId = user.OrganizationId,
                 UserId = user.Id,
                 TokenHash = newRefreshHash,
                 CreatedAt = DateTime.UtcNow,
@@ -1213,6 +1358,8 @@ namespace EMS.API.Controllers
                 IssueAuthCookies(accessToken, accessExpiresAt, rawRefreshToken, refreshExpiresAt);
             }
 
+            var org = await ResolveOrganizationSummaryAsync(user.OrganizationId);
+
             return new AuthResponseDto
             {
                 Token = useCookie ? null : accessToken,
@@ -1220,6 +1367,9 @@ namespace EMS.API.Controllers
                 UserId = user.Id,
                 UserName = user.UserName,
                 Role = role.Name,
+                OrganizationId = user.OrganizationId,
+                OrganizationName = org.Name,
+                OrganizationSlug = org.Slug,
                 ExpiresAt = accessExpiresAt,
                 MustChangePassword = user.MustChangePassword
             };
@@ -1237,8 +1387,8 @@ namespace EMS.API.Controllers
 
         private async Task RevokeUserRefreshTokensAsync(Guid userId)
         {
-            var activeTokens = (await _refreshTokenRepository.FindAsync(t =>
-                t.UserId == userId && t.RevokedAt == null)).ToList();
+            var activeTokens = (await _refreshTokenRepository.QueryUnscopedAsync(q => q.Where(t =>
+                t.UserId == userId && t.RevokedAt == null))).ToList();
 
             if (activeTokens.Count == 0)
                 return;

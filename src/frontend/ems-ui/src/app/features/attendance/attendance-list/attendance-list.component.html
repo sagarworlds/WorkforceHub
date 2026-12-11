@@ -12,6 +12,23 @@
       <button *ngIf="canReviewTeam" type="button" class="btn btn-secondary" (click)="exportCsv(true)" [disabled]="isExporting || isLoading">
         Export All
       </button>
+      <div *ngIf="canReviewTeam" style="display: inline-flex; align-items: center; gap: 0.4rem;">
+        <input
+          type="month"
+          [(ngModel)]="timesheetMonth"
+          aria-label="Timesheet month"
+          style="width: auto; padding: 0.45rem 0.6rem;"
+        />
+        <button
+          type="button"
+          class="btn btn-secondary"
+          data-testid="export-timesheet-btn"
+          (click)="exportTimesheetCsv()"
+          [disabled]="isExporting || isLoading || !timesheetMonth"
+        >
+          Monthly Timesheet
+        </button>
+      </div>
 
       <!-- Admin / Manager Employee Selector -->
       <div *ngIf="canReviewTeam" class="select-employee-container">

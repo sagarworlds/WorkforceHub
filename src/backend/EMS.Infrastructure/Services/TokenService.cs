@@ -36,6 +36,7 @@ namespace EMS.Infrastructure.Services
                 new Claim(JwtRegisteredClaimNames.Email, user.Email),
                 new Claim(JwtRegisteredClaimNames.UniqueName, user.UserName),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+                new Claim("org", user.OrganizationId.ToString()),
                 new Claim("role", role.Name),
                 new Claim("ver", user.TokenVersion.ToString())
             };

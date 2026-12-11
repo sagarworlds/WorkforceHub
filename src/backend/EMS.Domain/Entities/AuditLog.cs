@@ -2,9 +2,10 @@ using System;
 
 namespace EMS.Domain.Entities
 {
-    public class AuditLog
+    public class AuditLog : ITenantScoped
     {
         public Guid Id { get; set; }
+        public Guid OrganizationId { get; set; }
         public Guid? UserId { get; set; }
         public string Action { get; set; } = string.Empty; // Create, Update, Delete
         public string TableName { get; set; } = string.Empty;

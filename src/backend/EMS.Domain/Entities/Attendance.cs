@@ -2,9 +2,10 @@ using System;
 
 namespace EMS.Domain.Entities
 {
-    public class Attendance
+    public class Attendance : ITenantScoped
     {
         public Guid Id { get; set; }
+        public Guid OrganizationId { get; set; }
         public Guid EmployeeId { get; set; }
         public DateTime Date { get; set; }
         public DateTime CheckInTime { get; set; }

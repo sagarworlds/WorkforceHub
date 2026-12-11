@@ -1,11 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.IdentityModel.Tokens.Jwt;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
 using EMS.Application.Helpers;
@@ -15,6 +21,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
 namespace EMS.Tests.IntegrationTests
@@ -1372,6 +1379,371 @@ namespace EMS.Tests.IntegrationTests
             Assert.NotNull(calendar);
             Assert.Single(calendar!);
             Assert.Equal("Alice DeptA", calendar[0].EmployeeName);
+        }
+
+        [Fact]
+        public async Task MultiTenancy_EnforcesStrictDataIsolation_AcrossOrganizations()
+        {
+            var defaultAdminToken = await LoginAsync("admin", "Admin123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", defaultAdminToken);
+
+            var defaultDeptResp = await _client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto
+            {
+                Name = "Engineering",
+                Description = "Default Org Engineering"
+            });
+            defaultDeptResp.EnsureSuccessStatusCode();
+            var defaultDept = await defaultDeptResp.Content.ReadFromJsonAsync<DepartmentDto>();
+
+            var defaultDesigResp = await _client.PostAsJsonAsync("/api/Designations", new CreateDesignationDto
+            {
+                Name = "Staff Engineer",
+                Description = "Default Org Role"
+            });
+            defaultDesigResp.EnsureSuccessStatusCode();
+            var defaultDesig = await defaultDesigResp.Content.ReadFromJsonAsync<DesignationDto>();
+
+            var defaultEmpResp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Default",
+                LastName = "Worker",
+                Email = "default.worker@ems.com",
+                Phone = "555-0100",
+                DateOfBirth = new DateTime(1992, 1, 1),
+                Gender = "Other",
+                DateOfJoining = new DateTime(2025, 1, 1),
+                DepartmentId = defaultDept!.Id,
+                DesignationId = defaultDesig!.Id,
+                Salary = 6000
+            });
+            defaultEmpResp.EnsureSuccessStatusCode();
+            var defaultEmp = await defaultEmpResp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            // Register isolated tenant workspace "acme"
+            _client.DefaultRequestHeaders.Authorization = null;
+            var orgRegResp = await _client.PostAsJsonAsync("/api/Auth/register-organization", new RegisterOrganizationDto
+            {
+                OrganizationName = "Acme Corporation",
+                OrganizationSlug = "acme",
+                AdminUsername = "acmeadmin",
+                AdminEmail = "admin@acme.com",
+                Password = "AcmePassword#2026!",
+                FullName = "Acme Admin"
+            });
+            orgRegResp.EnsureSuccessStatusCode();
+            var acmeAuth = await orgRegResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+            Assert.NotNull(acmeAuth);
+            Assert.Equal("acme", acmeAuth!.OrganizationSlug);
+            Assert.Equal("Admin", acmeAuth.Role);
+
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", acmeAuth.Token);
+
+            // Acme sees 0 default-org departments/employees and receives 404 on cross-tenant direct ID access
+            var acmeDepts = await _client.GetFromJsonAsync<List<DepartmentDto>>("/api/Departments");
+            Assert.NotNull(acmeDepts);
+            Assert.Empty(acmeDepts!);
+
+            var acmeEmps = await _client.GetFromJsonAsync<List<EmployeeDto>>("/api/Employees");
+            Assert.NotNull(acmeEmps);
+            Assert.Empty(acmeEmps!);
+
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/Departments/{defaultDept.Id}")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/Employees/{defaultEmp!.Id}")).StatusCode);
+
+            // Acme can create an identically named "Engineering" department inside its own tenant scope
+            var acmeEngResp = await _client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto
+            {
+                Name = "Engineering",
+                Description = "Acme Engineering"
+            });
+            Assert.Equal(HttpStatusCode.Created, acmeEngResp.StatusCode);
+
+            var acmeOrgSummary = await _client.GetFromJsonAsync<OrganizationSummaryDto>("/api/Auth/organization");
+            Assert.NotNull(acmeOrgSummary);
+            Assert.Equal("acme", acmeOrgSummary!.Slug);
+            Assert.Equal("Acme Corporation", acmeOrgSummary.Name);
+
+            // Default admin credentials rejected when scoped to "acme" slug
+            _client.DefaultRequestHeaders.Authorization = null;
+            var crossTenantLogin = await _client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            {
+                Username = "admin",
+                Password = "Admin123!",
+                OrganizationSlug = "acme"
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, crossTenantLogin.StatusCode);
+        }
+
+        [Fact]
+        public async Task Holidays_WorkingDays_MonthlyTimesheet_And_Metrics_WorkEndToEnd()
+        {
+            var adminToken = await LoginAsync("admin", "Admin123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+            // Metrics denied without Admin role; allowed for Admin
+            using var anonClient = _factory.CreateClient();
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonClient.GetAsync("/metrics")).StatusCode);
+
+            await _client.PostAsJsonAsync("/api/Auth/register", new RegisterDto
+            {
+                Username = "metrics_emp",
+                Email = "metrics.emp@ems.com",
+                Password = "Password#2026!",
+                FullName = "Metrics Emp"
+            });
+            var empToken = await LoginAsync("metrics_emp", "Password#2026!");
+            using var empClient = _factory.CreateClient();
+            empClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", empToken);
+            Assert.Equal(HttpStatusCode.Forbidden, (await empClient.GetAsync("/metrics")).StatusCode);
+
+            var deptResp = await _client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto { Name = "Operations" });
+            deptResp.EnsureSuccessStatusCode();
+            var dept = await deptResp.Content.ReadFromJsonAsync<DepartmentDto>();
+
+            var desigResp = await _client.PostAsJsonAsync("/api/Designations", new CreateDesignationDto { Name = "Coordinator" });
+            desigResp.EnsureSuccessStatusCode();
+            var desig = await desigResp.Content.ReadFromJsonAsync<DesignationDto>();
+
+            var empResp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Holiday",
+                LastName = "Tester",
+                Email = "holiday.tester@ems.com",
+                Phone = "555-0200",
+                DateOfBirth = new DateTime(1993, 2, 2),
+                Gender = "Female",
+                DateOfJoining = new DateTime(2025, 1, 1),
+                DepartmentId = dept!.Id,
+                DesignationId = desig!.Id,
+                Salary = 5000
+            });
+            empResp.EnsureSuccessStatusCode();
+            var emp = await empResp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            // Add Wednesday holiday in Aug 2027 (2027-08-18)
+            var holidayResp = await _client.PostAsJsonAsync("/api/Holidays", new CreateHolidayDto
+            {
+                Name = "Midweek Founder Day",
+                Date = new DateTime(2027, 8, 18, 0, 0, 0, DateTimeKind.Utc),
+                IsRecurringAnnually = false,
+                Description = "Paid founder holiday"
+            });
+            Assert.Equal(HttpStatusCode.Created, holidayResp.StatusCode);
+
+            // Apply Mon..Fri (5 calendar days) -> working days exclude holiday => TotalDays = 4
+            var leaveResp = await _client.PostAsJsonAsync("/api/LeaveRequests", new CreateLeaveRequestDto
+            {
+                EmployeeId = emp!.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(2027, 8, 16),
+                EndDate = new DateTime(2027, 8, 20),
+                TotalDays = 5,
+                Reason = "Summer break"
+            });
+            leaveResp.EnsureSuccessStatusCode();
+            var leave = await leaveResp.Content.ReadFromJsonAsync<LeaveRequestDto>();
+            Assert.Equal(4m, leave!.TotalDays);
+
+            // Record an 8-hour attendance shift on 2027-08-17 and export monthly timesheet CSV
+            var attResp = await _client.PostAsJsonAsync("/api/Attendance", new CreateAttendanceDto
+            {
+                EmployeeId = emp.Id,
+                Date = new DateTime(2027, 8, 17),
+                CheckInTime = new DateTime(2027, 8, 17, 9, 0, 0, DateTimeKind.Utc),
+                Status = "Present",
+                Remarks = "Shift"
+            });
+            attResp.EnsureSuccessStatusCode();
+            var att = await attResp.Content.ReadFromJsonAsync<AttendanceDto>();
+            var updateAttResp = await _client.PutAsJsonAsync($"/api/Attendance/{att!.Id}", new UpdateAttendanceDto
+            {
+                CheckOutTime = new DateTime(2027, 8, 17, 17, 0, 0, DateTimeKind.Utc),
+                Status = "Present",
+                Remarks = "Done"
+            });
+            Assert.Equal(HttpStatusCode.NoContent, updateAttResp.StatusCode);
+
+            var csvResp = await _client.GetAsync("/api/Attendance/timesheet-export?year=2027&month=8");
+            csvResp.EnsureSuccessStatusCode();
+            var csvText = await csvResp.Content.ReadAsStringAsync();
+            Assert.Contains("WorkingDaysInMonth", csvText);
+            Assert.Contains("Holiday Tester,Operations,2027,08,21,1,0,0,0,8,0", csvText);
+
+            var metricsText = await _client.GetStringAsync("/metrics");
+            Assert.Contains("ems_http_requests_total", metricsText);
+            Assert.Contains("ems_http_request_duration_seconds_count", metricsText);
+        }
+
+        [Fact]
+        public async Task OidcSso_PkceFlow_ValidatesIdTokenAndAuthenticatesUser()
+        {
+            using var rsa = RSA.Create(2048);
+            var rsaKey = new RsaSecurityKey(rsa) { KeyId = "oidc-test-key-1" };
+            var jwk = JsonWebKeyConverter.ConvertFromRSASecurityKey(rsaKey);
+            jwk.Use = "sig";
+            jwk.Alg = SecurityAlgorithms.RsaSha256;
+            var jwksJson = JsonSerializer.Serialize(new
+            {
+                keys = new[]
+                {
+                    new
+                    {
+                        kty = jwk.Kty,
+                        use = jwk.Use,
+                        kid = jwk.Kid,
+                        alg = jwk.Alg,
+                        n = jwk.N,
+                        e = jwk.E
+                    }
+                }
+            });
+
+            string? expectedChallenge = null;
+            string? capturedNonce = null;
+
+            var handler = new StubOidcHttpMessageHandler(req =>
+            {
+                var url = req.RequestUri!.ToString();
+                if (url == "https://idp.test.local/.well-known/openid-configuration")
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(new
+                        {
+                            issuer = "https://idp.test.local",
+                            authorization_endpoint = "https://idp.test.local/authorize",
+                            token_endpoint = "https://idp.test.local/token",
+                            jwks_uri = "https://idp.test.local/jwks"
+                        })
+                    };
+                }
+
+                if (url == "https://idp.test.local/jwks")
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(jwksJson, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                if (url == "https://idp.test.local/token" && req.Method == HttpMethod.Post)
+                {
+                    var body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                    var form = System.Web.HttpUtility.ParseQueryString(body);
+                    var verifier = form["code_verifier"] ?? string.Empty;
+                    var computedChallenge = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+                    Assert.Equal(expectedChallenge, computedChallenge);
+                    Assert.Equal("auth-code-123", form["code"]);
+
+                    var tokenHandler = new JwtSecurityTokenHandler();
+                    var creds = new SigningCredentials(rsaKey, SecurityAlgorithms.RsaSha256);
+                    var token = new JwtSecurityToken(
+                        issuer: "https://idp.test.local",
+                        audience: "ems-oidc-client",
+                        claims: new[]
+                        {
+                            new Claim("nonce", capturedNonce ?? string.Empty),
+                            new Claim("email", "sso.user@ems.com"),
+                            new Claim("name", "SSO User")
+                        },
+                        notBefore: DateTime.UtcNow.AddMinutes(-1),
+                        expires: DateTime.UtcNow.AddMinutes(5),
+                        signingCredentials: creds);
+
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(new
+                        {
+                            id_token = tokenHandler.WriteToken(token),
+                            token_type = "Bearer"
+                        })
+                    };
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            });
+
+            var oidcDbPath = Path.Combine(Path.GetTempPath(), $"ems-oidc-{Guid.NewGuid():N}.db");
+            try
+            {
+                using var oidcFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Development");
+                    builder.ConfigureAppConfiguration((_, config) =>
+                    {
+                        config.AddInMemoryCollection(new Dictionary<string, string?>
+                        {
+                            ["ConnectionStrings:DefaultConnection"] = $"Data Source={oidcDbPath}",
+                            ["Jwt:Key"] = "Integration_Test_Jwt_Key_With_Minimum_32_Characters!",
+                            ["Jwt:Issuer"] = "EMS_Issuer",
+                            ["Jwt:Audience"] = "EMS_Audience",
+                            ["Email:FrontendBaseUrl"] = "http://localhost",
+                            ["Oidc:Enabled"] = "true",
+                            ["Oidc:ProviderName"] = "Okta Test",
+                            ["Oidc:Authority"] = "https://idp.test.local",
+                            ["Oidc:ClientId"] = "ems-oidc-client",
+                            ["Oidc:RedirectUri"] = "http://localhost/api/Auth/sso/callback",
+                            ["Oidc:AutoProvisionUsers"] = "true"
+                        });
+                    });
+                    builder.ConfigureServices(services =>
+                    {
+                        services.AddSingleton<IHttpClientFactory>(new StubOidcHttpClientFactory(handler));
+                    });
+                });
+
+                using var client = oidcFactory.CreateClient(new WebApplicationFactoryClientOptions
+                {
+                    AllowAutoRedirect = false,
+                    HandleCookies = true
+                });
+
+                var cfg = await client.GetFromJsonAsync<JsonElement>("/api/Auth/sso/config");
+                Assert.True(cfg.GetProperty("enabled").GetBoolean());
+                Assert.Equal("Okta Test", cfg.GetProperty("providerName").GetString());
+
+                var loginResp = await client.GetAsync("/api/Auth/sso/login");
+                Assert.Equal(HttpStatusCode.Redirect, loginResp.StatusCode);
+
+                var idpRedirect = loginResp.Headers.Location!;
+                var query = System.Web.HttpUtility.ParseQueryString(idpRedirect.Query);
+                var state = query["state"]!;
+                capturedNonce = query["nonce"]!;
+                expectedChallenge = query["code_challenge"]!;
+                Assert.Equal("S256", query["code_challenge_method"]);
+
+                var callbackResp = await client.GetAsync($"/api/Auth/sso/callback?code=auth-code-123&state={Uri.EscapeDataString(state)}");
+                Assert.Equal(HttpStatusCode.Redirect, callbackResp.StatusCode);
+                Assert.Equal("http://localhost/dashboard", callbackResp.Headers.Location?.ToString());
+
+                var session = await client.GetFromJsonAsync<JsonElement>("/api/Auth/session");
+                Assert.True(session.GetProperty("authenticated").GetBoolean());
+                Assert.Equal("Employee", session.GetProperty("role").GetString());
+                Assert.Equal("default", session.GetProperty("organizationSlug").GetString());
+            }
+            finally
+            {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                if (File.Exists(oidcDbPath))
+                {
+                    try { File.Delete(oidcDbPath); } catch { /* ignore cleanup lock */ }
+                }
+            }
+        }
+
+        private sealed class StubOidcHttpClientFactory : IHttpClientFactory
+        {
+            private readonly HttpMessageHandler _handler;
+            public StubOidcHttpClientFactory(HttpMessageHandler handler) => _handler = handler;
+            public HttpClient CreateClient(string name) => new(_handler, disposeHandler: false);
+        }
+
+        private sealed class StubOidcHttpMessageHandler : HttpMessageHandler
+        {
+            private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
+            public StubOidcHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) => _responder = responder;
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+                Task.FromResult(_responder(request));
         }
 
         private sealed class RecordingEmailSender : EMS.Application.Interfaces.Services.IEmailSender

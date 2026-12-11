@@ -248,8 +248,8 @@ namespace EMS.Tests.UnitTests
                 EmployeeId = emp.Id,
                 LeaveType = "Casual",
                 StartDate = new DateTime(targetYear, 1, 1),
-                EndDate = new DateTime(targetYear, 1, 15),
-                TotalDays = 15,
+                EndDate = new DateTime(targetYear, 1, 22),
+                TotalDays = 22,
                 Reason = "Too long"
             }));
 
@@ -577,6 +577,97 @@ namespace EMS.Tests.UnitTests
             var dept1June = (await leaveService.GetApprovedCalendarAsync(2027, 6, dept1.Id)).ToList();
             Assert.Single(dept1June);
             Assert.Equal(emp1.Id, dept1June[0].EmployeeId);
+        }
+
+        [Fact]
+        public async Task WorkingDaysHelper_HolidayService_And_MonthlyTimesheet_WorkCorrectly()
+        {
+            var holidayRepo = new GenericRepository<CompanyHoliday>(_context);
+            var holidayService = new HolidayService(holidayRepo);
+
+            var fixedHoliday = await holidayService.CreateAsync(new CreateHolidayDto
+            {
+                Name = "Company Founding Day",
+                Date = new DateTime(2027, 3, 3, 0, 0, 0, DateTimeKind.Utc),
+                IsRecurringAnnually = false,
+                Description = "Single-year break"
+            });
+
+            await holidayService.CreateAsync(new CreateHolidayDto
+            {
+                Name = "Annual Heritage Day",
+                Date = new DateTime(2025, 3, 4, 0, 0, 0, DateTimeKind.Utc),
+                IsRecurringAnnually = true,
+                Description = "Repeats every March 4"
+            });
+
+            await Assert.ThrowsAsync<ConflictException>(() => holidayService.CreateAsync(new CreateHolidayDto
+            {
+                Name = "Duplicate",
+                Date = new DateTime(2027, 3, 3, 0, 0, 0, DateTimeKind.Utc)
+            }));
+
+            var holidays2027 = (await holidayService.GetAllAsync(2027)).ToList();
+            Assert.Equal(2, holidays2027.Count);
+            Assert.Contains(holidays2027, h => h.Name == "Annual Heritage Day" && h.Date.Year == 2027);
+
+            var rawHolidays = await _context.CompanyHolidays.ToListAsync();
+            // Weekend-only range yields 0 working days
+            Assert.Equal(0m, WorkingDaysHelper.CountWorkingDays(new DateTime(2027, 3, 6), new DateTime(2027, 3, 7), rawHolidays));
+            // Mon Mar 1 .. Fri Mar 5 = 5 weekdays minus 2 holidays (Mar 3 + Mar 4 recurring) = 3 working days
+            Assert.Equal(3m, WorkingDaysHelper.CountWorkingDays(new DateTime(2027, 3, 1), new DateTime(2027, 3, 5), rawHolidays));
+
+            var (emp, _) = await SeedEmployeeAsync("timesheet@ems.com");
+            _context.Attendances.AddRange(
+                new Attendance
+                {
+                    Id = Guid.NewGuid(),
+                    EmployeeId = emp.Id,
+                    Date = new DateTime(2027, 3, 1),
+                    CheckInTime = new DateTime(2027, 3, 1, 9, 0, 0, DateTimeKind.Utc),
+                    CheckOutTime = new DateTime(2027, 3, 1, 17, 0, 0, DateTimeKind.Utc),
+                    Status = "Present"
+                },
+                new Attendance
+                {
+                    Id = Guid.NewGuid(),
+                    EmployeeId = emp.Id,
+                    Date = new DateTime(2027, 3, 2),
+                    CheckInTime = new DateTime(2027, 3, 2, 9, 30, 0, DateTimeKind.Utc),
+                    CheckOutTime = new DateTime(2027, 3, 2, 13, 30, 0, DateTimeKind.Utc),
+                    Status = "Late"
+                });
+
+            _context.LeaveRequests.Add(new LeaveRequest
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = emp.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(2027, 3, 8),
+                EndDate = new DateTime(2027, 3, 9),
+                TotalDays = 2m,
+                Reason = "March leave",
+                Status = "Approved"
+            });
+            await _context.SaveChangesAsync();
+
+            var attendanceService = new AttendanceService(
+                new GenericRepository<Attendance>(_context),
+                new GenericRepository<Employee>(_context),
+                new GenericRepository<Department>(_context),
+                new GenericRepository<LeaveRequest>(_context),
+                holidayRepo);
+
+            var rows = (await attendanceService.GetMonthlyTimesheetAsync(2027, 3)).ToList();
+            var empRow = rows.Single(r => r.EmployeeId == emp.Id);
+            Assert.Equal(1, empRow.PresentDays);
+            Assert.Equal(1, empRow.LateDays);
+            Assert.Equal(12.00m, empRow.TotalHoursWorked);
+            Assert.Equal(2m, empRow.ApprovedLeaveDays);
+            Assert.True(empRow.WorkingDaysInMonth < 23m);
+
+            Assert.True(await holidayService.DeleteAsync(fixedHoliday.Id));
+            Assert.False(await holidayService.DeleteAsync(fixedHoliday.Id));
         }
 
         private async Task<(Employee emp, Department dept)> SeedEmployeeAsync(string email)

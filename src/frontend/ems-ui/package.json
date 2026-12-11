@@ -7,7 +7,7 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "typecheck": "tsc --noEmit",
-    "format:check": "prettier --check \"src/app/features/leave/leave-calendar/*\" \"src/app/core/services/notification.service.ts\" \"src/app/core/guards/review.guard.ts\"",
+    "format:check": "prettier --check \"src/app/features/leave/leave-calendar/*\" \"src/app/features/holidays/*\" \"src/app/layout/notification-bell/*\" \"src/app/features/auth/register-organization/*\" \"src/app/core/services/notification.service.ts\" \"src/app/core/guards/review.guard.ts\"",
     "test": "ng test",
     "test:e2e": "playwright test"
   },

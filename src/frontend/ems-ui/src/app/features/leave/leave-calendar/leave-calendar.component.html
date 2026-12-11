@@ -64,9 +64,17 @@
         *ngFor="let cell of cells"
         [class.other-month]="!cell.inCurrentMonth"
         [class.today-cell]="cell.isToday"
+        [class.holiday-cell]="cell.holidays.length > 0"
       >
         <div class="cell-day">{{ cell.dayNumber }}</div>
         <div class="cell-events">
+          <div
+            class="holiday-pill"
+            *ngFor="let hol of cell.holidays"
+            [title]="hol.description || hol.name"
+          >
+            {{ hol.name }}
+          </div>
           <div
             class="leave-pill"
             *ngFor="let ev of cell.items"

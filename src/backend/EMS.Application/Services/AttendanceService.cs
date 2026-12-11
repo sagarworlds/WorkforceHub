@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
 using EMS.Application.Exceptions;
+using EMS.Application.Helpers;
 using EMS.Application.Interfaces;
 using EMS.Application.Interfaces.Services;
 using EMS.Application.Mappings;
@@ -17,13 +18,22 @@ namespace EMS.Application.Services
 
         private readonly IGenericRepository<Attendance> _repository;
         private readonly IGenericRepository<Employee> _employeeRepository;
+        private readonly IGenericRepository<Department>? _departmentRepository;
+        private readonly IGenericRepository<LeaveRequest>? _leaveRepository;
+        private readonly IGenericRepository<CompanyHoliday>? _holidayRepository;
 
         public AttendanceService(
             IGenericRepository<Attendance> repository,
-            IGenericRepository<Employee> employeeRepository)
+            IGenericRepository<Employee> employeeRepository,
+            IGenericRepository<Department>? departmentRepository = null,
+            IGenericRepository<LeaveRequest>? leaveRepository = null,
+            IGenericRepository<CompanyHoliday>? holidayRepository = null)
         {
             _repository = repository;
             _employeeRepository = employeeRepository;
+            _departmentRepository = departmentRepository;
+            _leaveRepository = leaveRepository;
+            _holidayRepository = holidayRepository;
         }
 
         public async Task<IEnumerable<AttendanceDto>> GetAllAsync(Guid? departmentId = null)
@@ -171,6 +181,103 @@ namespace EMS.Application.Services
             _repository.Update(attendance);
             await _repository.SaveChangesAsync();
             return true;
+        }
+
+        public async Task<IEnumerable<MonthlyTimesheetRowDto>> GetMonthlyTimesheetAsync(
+            int year,
+            int month,
+            Guid? departmentId = null)
+        {
+            var safeYear = Math.Clamp(year, 2000, 2100);
+            var safeMonth = Math.Clamp(month, 1, 12);
+            var monthStart = new DateTime(safeYear, safeMonth, 1);
+            var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+            var nextMonthStart = monthStart.AddMonths(1);
+
+            var employees = (await _employeeRepository.QueryAsync(q =>
+            {
+                q = q.Where(e => e.IsActive);
+                if (departmentId.HasValue)
+                    q = q.Where(e => e.DepartmentId == departmentId.Value);
+
+                return q.OrderBy(e => e.LastName).ThenBy(e => e.FirstName);
+            })).ToList();
+
+            if (employees.Count == 0)
+                return Array.Empty<MonthlyTimesheetRowDto>();
+
+            var empIds = employees.Select(e => e.Id).ToHashSet();
+            var deptIds = employees.Select(e => e.DepartmentId).Distinct().ToList();
+
+            var departments = _departmentRepository != null && deptIds.Count > 0
+                ? (await _departmentRepository.FindAsync(d => deptIds.Contains(d.Id))).ToDictionary(d => d.Id, d => d.Name)
+                : new Dictionary<Guid, string>();
+
+            var holidays = _holidayRepository != null
+                ? (await _holidayRepository.GetAllAsync()).ToList()
+                : new List<CompanyHoliday>();
+
+            var workingDaysInMonth = WorkingDaysHelper.CountWorkingDays(monthStart, monthEnd, holidays);
+
+            var monthAttendances = (await _repository.QueryAsync(q =>
+                q.Where(a => a.Date >= monthStart && a.Date < nextMonthStart)))
+                .Where(a => empIds.Contains(a.EmployeeId))
+                .GroupBy(a => a.EmployeeId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            var monthApprovedLeaves = _leaveRepository != null
+                ? (await _leaveRepository.QueryAsync(q =>
+                    q.Where(l =>
+                        l.Status == "Approved" &&
+                        l.StartDate < nextMonthStart &&
+                        l.EndDate >= monthStart)))
+                    .Where(l => empIds.Contains(l.EmployeeId))
+                    .GroupBy(l => l.EmployeeId)
+                    .ToDictionary(g => g.Key, g => g.ToList())
+                : new Dictionary<Guid, List<LeaveRequest>>();
+
+            return employees.Select(emp =>
+            {
+                departments.TryGetValue(emp.DepartmentId, out var deptName);
+                monthAttendances.TryGetValue(emp.Id, out var empAtts);
+                monthApprovedLeaves.TryGetValue(emp.Id, out var empLeaves);
+
+                var presentDays = empAtts?.Count(a => string.Equals(a.Status, "Present", StringComparison.OrdinalIgnoreCase)) ?? 0;
+                var lateDays = empAtts?.Count(a => string.Equals(a.Status, "Late", StringComparison.OrdinalIgnoreCase)) ?? 0;
+                var halfDays = empAtts?.Count(a => string.Equals(a.Status, "HalfDay", StringComparison.OrdinalIgnoreCase)) ?? 0;
+                var absentDays = empAtts?.Count(a => string.Equals(a.Status, "Absent", StringComparison.OrdinalIgnoreCase)) ?? 0;
+
+                var totalHours = empAtts?
+                    .Where(a => a.CheckOutTime.HasValue && a.CheckOutTime.Value >= a.CheckInTime)
+                    .Sum(a => (decimal)(a.CheckOutTime!.Value - a.CheckInTime).TotalHours) ?? 0m;
+
+                var leaveDaysInMonth = 0m;
+                if (empLeaves != null)
+                {
+                    foreach (var leave in empLeaves)
+                    {
+                        var clampedStart = leave.StartDate.Date < monthStart ? monthStart : leave.StartDate.Date;
+                        var clampedEnd = leave.EndDate.Date > monthEnd ? monthEnd : leave.EndDate.Date;
+                        leaveDaysInMonth += WorkingDaysHelper.CountWorkingDays(clampedStart, clampedEnd, holidays);
+                    }
+                }
+
+                return new MonthlyTimesheetRowDto
+                {
+                    EmployeeId = emp.Id,
+                    EmployeeName = $"{emp.FirstName} {emp.LastName}".Trim(),
+                    DepartmentName = deptName ?? string.Empty,
+                    Year = safeYear,
+                    Month = safeMonth,
+                    WorkingDaysInMonth = workingDaysInMonth,
+                    PresentDays = presentDays,
+                    LateDays = lateDays,
+                    HalfDays = halfDays,
+                    AbsentDays = absentDays,
+                    TotalHoursWorked = Math.Round(totalHours, 2),
+                    ApprovedLeaveDays = leaveDaysInMonth
+                };
+            }).ToList();
         }
     }
 }

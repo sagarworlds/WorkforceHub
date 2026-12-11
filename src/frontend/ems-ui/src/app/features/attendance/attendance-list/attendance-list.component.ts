@@ -31,6 +31,7 @@ export class AttendanceListComponent implements OnInit {
   statusFilter = '';
   currentPage = 1;
   readonly pageSize = 10;
+  timesheetMonth = new Date().toISOString().slice(0, 7);
   private loadSub?: Subscription;
 
   isLoading = false;
@@ -140,6 +141,27 @@ export class AttendanceListComponent implements OnInit {
       error: (err) => {
         this.isExporting = false;
         this.toastService.showError(err?.error?.detail || 'Failed to export attendance report.');
+      }
+    });
+  }
+
+  exportTimesheetCsv(): void {
+    if (!this.timesheetMonth || this.isExporting) return;
+    const [yrStr, moStr] = this.timesheetMonth.split('-');
+    const year = Number(yrStr);
+    const month = Number(moStr);
+    if (!year || !month) return;
+
+    this.isExporting = true;
+    this.attendanceService.exportTimesheetCsv(year, month).subscribe({
+      next: (blob) => {
+        this.isExporting = false;
+        triggerBlobDownload(blob, `monthly-timesheet-${this.timesheetMonth}.csv`);
+        this.toastService.showSuccess('Monthly timesheet exported.');
+      },
+      error: (err) => {
+        this.isExporting = false;
+        this.toastService.showError(err?.error?.detail || 'Failed to export monthly timesheet.');
       }
     });
   }

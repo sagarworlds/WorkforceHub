@@ -38,6 +38,7 @@ namespace EMS.Application.Validations
         {
             RuleFor(x => x.Username).NotEmpty().MaximumLength(100);
             RuleFor(x => x.Password).NotEmpty().MaximumLength(200);
+            RuleFor(x => x.OrganizationSlug).MaximumLength(100);
         }
     }
 
@@ -66,6 +67,46 @@ namespace EMS.Application.Validations
 
             RuleFor(x => x.InviteCode)
                 .MaximumLength(128);
+
+            RuleFor(x => x.OrganizationSlug)
+                .MaximumLength(100);
+        }
+    }
+
+    public class RegisterOrganizationDtoValidator : AbstractValidator<RegisterOrganizationDto>
+    {
+        public RegisterOrganizationDtoValidator()
+        {
+            RuleFor(x => x.OrganizationName)
+                .NotEmpty()
+                .MinimumLength(2)
+                .MaximumLength(150);
+
+            RuleFor(x => x.OrganizationSlug)
+                .NotEmpty()
+                .MinimumLength(2)
+                .MaximumLength(100)
+                .Matches("^[a-z0-9-]+$")
+                .WithMessage("Organization slug may only contain lowercase letters, digits, and hyphens.");
+
+            RuleFor(x => x.AdminUsername)
+                .NotEmpty()
+                .MinimumLength(3)
+                .MaximumLength(100)
+                .Matches("^[a-zA-Z0-9._-]+$")
+                .WithMessage("Username may only contain letters, numbers, dots, underscores, and hyphens.");
+
+            RuleFor(x => x.AdminEmail)
+                .NotEmpty()
+                .EmailAddress()
+                .MaximumLength(255);
+
+            RuleFor(x => x.Password)
+                .ApplyStrongPasswordRules("Password");
+
+            RuleFor(x => x.FullName)
+                .NotEmpty()
+                .MaximumLength(150);
         }
     }
 

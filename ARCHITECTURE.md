@@ -6,7 +6,7 @@ The backend is structured into four production layers plus a test suite:
 
 ### 1. Domain Layer (`EMS.Domain`)
 Contains core business entities with zero external dependencies:
-- `Employee`, `Department`, `Designation`, `Attendance`, `LeaveRequest`, `ApplicationUser`, `ApplicationRole`, `RefreshToken`, `AuditLog`
+- `Organization`, `CompanyHoliday`, `Employee`, `Department`, `Designation`, `Attendance`, `LeaveRequest`, `ApplicationUser`, `ApplicationRole`, `RefreshToken`, `AuditLog` (`ITenantScoped` entities enforce `OrganizationId` isolation)
 
 ### 2. Application Layer (`EMS.Application`)
 Contains business logic, contracts, DTOs, mappings, and validation rules:
@@ -23,8 +23,8 @@ Handles persistence, migrations, security primitives, and JWT generation:
 - **Security & Tokens**: `Pbkdf2PasswordHasher` (PBKDF2-SHA256), `AesGcmSecretProtector` (HKDF + AES-256-GCM encryption for TOTP secrets), `TotpHelper` (RFC 6238 TOTP + backup recovery codes), `TokenService` (with `ver` `TokenVersion`), `SmtpEmailSender`, `RealtimeNotificationService` (SSE channel hub), and `SecurityAuditLogger`
 
 ### 4. API Layer (`EMS.API`)
-- **Controllers**: `AuthController`, `EmployeesController`, `DepartmentsController`, `DesignationsController`, `AttendanceController`, `LeaveRequestsController`, `DashboardController`, `AuditLogsController`, `NotificationsController`
-- **Cross-Cutting**: `ValidationFilter`, `ExceptionHandlingMiddleware` (`ProblemDetails`), `SecurityHeadersMiddleware`, `CsrfProtectionMiddleware`, `CurrentUserService` (`Admin` / `Manager` / `Employee`), Serilog, CORS (`AllowedFrontend`), rate limiting (`auth`), HSTS, `/health` + `/health/live` + `/health/ready` checks (`DatabaseReadinessHealthCheck`), JWT auth (`HttpOnly` cookie + `Bearer` fallback) with `OnTokenValidated` revocation check, and Development Swagger
+- **Controllers**: `AuthController` (including `AuthController.Oidc.cs`), `EmployeesController`, `DepartmentsController`, `DesignationsController`, `AttendanceController`, `LeaveRequestsController`, `HolidaysController`, `DashboardController`, `AuditLogsController`, `NotificationsController`
+- **Cross-Cutting**: `ValidationFilter`, `ExceptionHandlingMiddleware` (`ProblemDetails`), `SecurityHeadersMiddleware`, `CsrfProtectionMiddleware`, `CurrentUserService` (`Admin` / `Manager` / `Employee` + `OrganizationId`), `ApiMetricsService` (`/metrics`), Serilog, CORS (`AllowedFrontend`), rate limiting (`auth`), HSTS, `/health` + `/health/live` + `/health/ready` checks (`DatabaseReadinessHealthCheck`), JWT auth (`HttpOnly` cookie + `Bearer` fallback) with `OnTokenValidated` revocation and tenant checks, and Development Swagger
 
 ## Authentication & Authorization Flow
 1. User logs in via `POST /api/Auth/login` (`?useCookie=true` for SPA) or registers via `POST /api/Auth/register` (requiring an Admin-generated single-use `InviteCode` to link to an unlinked employee profile). If 2FA is enabled, `/login` returns a short-lived single-use challenge token completed at `POST /api/Auth/verify-2fa` via TOTP or backup recovery code.

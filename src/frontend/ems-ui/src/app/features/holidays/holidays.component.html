@@ -1,0 +1,139 @@
+<div class="page-container">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Company Holidays</h1>
+      <p style="color: var(--text-muted); font-size: 0.9rem">
+        Public holidays excluded from leave working-day calculations across this workspace.
+      </p>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 0.5rem">
+      <label for="holidayYear" style="margin: 0; font-size: 0.875rem; color: var(--text-muted)">
+        Year:
+      </label>
+      <select
+        id="holidayYear"
+        [(ngModel)]="selectedYear"
+        (ngModelChange)="loadHolidays()"
+        style="width: auto; min-width: 110px"
+      >
+        <option *ngFor="let yr of yearOptions" [ngValue]="yr">{{ yr }}</option>
+      </select>
+    </div>
+  </div>
+
+  <div *ngIf="errorMessage" class="alert-error">{{ errorMessage }}</div>
+
+  <div *ngIf="isAdmin" class="card holiday-form-card">
+    <h2 style="font-size: 1.05rem; margin: 0 0 1rem">Add Company Holiday</h2>
+    <form (ngSubmit)="onCreateHoliday()" class="holiday-form-grid">
+      <div>
+        <label for="holidayName">Holiday Name *</label>
+        <input
+          id="holidayName"
+          name="holidayName"
+          type="text"
+          [(ngModel)]="newHoliday.name"
+          placeholder="e.g., Independence Day"
+          required
+          maxlength="120"
+        />
+      </div>
+
+      <div>
+        <label for="holidayDate">Date *</label>
+        <input
+          id="holidayDate"
+          name="holidayDate"
+          type="date"
+          [(ngModel)]="newHoliday.date"
+          required
+        />
+      </div>
+
+      <div>
+        <label for="holidayDescription">Description</label>
+        <input
+          id="holidayDescription"
+          name="holidayDescription"
+          type="text"
+          [(ngModel)]="newHoliday.description"
+          placeholder="Optional note"
+          maxlength="500"
+        />
+      </div>
+
+      <div class="recurring-check">
+        <input
+          id="holidayRecurring"
+          name="holidayRecurring"
+          type="checkbox"
+          [(ngModel)]="newHoliday.isRecurringAnnually"
+          style="width: auto"
+        />
+        <label for="holidayRecurring" style="margin: 0">Repeats annually</label>
+      </div>
+
+      <div class="submit-wrap">
+        <button
+          type="submit"
+          class="btn btn-primary"
+          [disabled]="isSubmitting || !newHoliday.name.trim() || !newHoliday.date"
+        >
+          {{ isSubmitting ? 'Adding...' : 'Add Holiday' }}
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card" style="padding: 0; overflow: hidden">
+    <div *ngIf="isLoading" class="state-container">
+      <div class="spinner"></div>
+      <p>Loading company holidays...</p>
+    </div>
+
+    <div *ngIf="!isLoading && holidays.length === 0" class="state-container">
+      <p>No company holidays scheduled for {{ selectedYear }}.</p>
+    </div>
+
+    <div *ngIf="!isLoading && holidays.length > 0" class="table-responsive">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Holiday Name</th>
+            <th>Recurrence</th>
+            <th>Notes</th>
+            <th *ngIf="isAdmin" style="text-align: right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let hol of holidays">
+            <td style="font-weight: 600">{{ formatDate(hol.date) }}</td>
+            <td>{{ hol.name }}</td>
+            <td>
+              <span
+                class="badge"
+                [class.badge-info]="hol.isRecurringAnnually"
+                [class.badge-secondary]="!hol.isRecurringAnnually"
+              >
+                {{ hol.isRecurringAnnually ? 'Annual' : 'Single Year' }}
+              </span>
+            </td>
+            <td style="color: var(--text-muted)">{{ hol.description || '-' }}</td>
+            <td *ngIf="isAdmin" style="text-align: right">
+              <button
+                type="button"
+                class="btn btn-danger btn-sm"
+                [disabled]="deletingId === hol.id"
+                (click)="onDeleteHoliday(hol.id)"
+              >
+                {{ deletingId === hol.id ? 'Removing...' : 'Remove' }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

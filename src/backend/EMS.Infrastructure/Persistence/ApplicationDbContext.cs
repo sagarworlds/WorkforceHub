@@ -14,6 +14,7 @@ namespace EMS.Infrastructure.Persistence
     public class ApplicationDbContext : DbContext
     {
         private readonly ICurrentUserService? _currentUserService;
+        private Guid? CurrentOrganizationId => _currentUserService?.OrganizationId;
 
         public ApplicationDbContext(
             DbContextOptions<ApplicationDbContext> options,
@@ -22,6 +23,8 @@ namespace EMS.Infrastructure.Persistence
             _currentUserService = currentUserService;
         }
 
+        public DbSet<Organization> Organizations { get; set; } = null!;
+        public DbSet<CompanyHoliday> CompanyHolidays { get; set; } = null!;
         public DbSet<Employee> Employees { get; set; } = null!;
         public DbSet<Department> Departments { get; set; } = null!;
         public DbSet<Designation> Designations { get; set; } = null!;
@@ -136,12 +139,68 @@ namespace EMS.Infrastructure.Persistence
                 entity.Property(e => e.Action).IsRequired().HasMaxLength(100);
                 entity.Property(e => e.TableName).IsRequired().HasMaxLength(100);
             });
+
+            // Organization
+            modelBuilder.Entity<Organization>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
+                entity.Property(e => e.Slug).IsRequired().HasMaxLength(100);
+                entity.HasIndex(e => e.Slug).IsUnique();
+            });
+
+            modelBuilder.Entity<Organization>().HasData(
+                new Organization
+                {
+                    Id = SystemOrganizationIds.DefaultOrganizationId,
+                    Name = SystemOrganizationIds.DefaultOrganizationName,
+                    Slug = SystemOrganizationIds.DefaultOrganizationSlug,
+                    IsActive = true,
+                    CreatedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+                });
+
+            // CompanyHoliday
+            modelBuilder.Entity<CompanyHoliday>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
+                entity.Property(e => e.Description).HasMaxLength(500);
+            });
+
+            // Enforce multi-tenant OrganizationId defaults, indexing, and EF Core global query filters
+            ConfigureTenantEntity<Department>(modelBuilder);
+            ConfigureTenantEntity<Designation>(modelBuilder);
+            ConfigureTenantEntity<Employee>(modelBuilder);
+            ConfigureTenantEntity<Attendance>(modelBuilder);
+            ConfigureTenantEntity<LeaveRequest>(modelBuilder);
+            ConfigureTenantEntity<ApplicationUser>(modelBuilder);
+            ConfigureTenantEntity<RefreshToken>(modelBuilder);
+            ConfigureTenantEntity<AuditLog>(modelBuilder);
+            ConfigureTenantEntity<CompanyHoliday>(modelBuilder);
+        }
+
+        private void ConfigureTenantEntity<T>(ModelBuilder modelBuilder) where T : class, ITenantScoped
+        {
+            modelBuilder.Entity<T>(entity =>
+            {
+                entity.Property(e => e.OrganizationId)
+                    .HasDefaultValue(SystemOrganizationIds.DefaultOrganizationId);
+                entity.HasIndex(e => e.OrganizationId);
+                entity.HasQueryFilter(e => CurrentOrganizationId == null || e.OrganizationId == CurrentOrganizationId);
+            });
         }
 
         public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
+            var fallbackOrgId = _currentUserService?.OrganizationId ?? SystemOrganizationIds.DefaultOrganizationId;
+            foreach (var tenantEntry in ChangeTracker.Entries<ITenantScoped>()
+                .Where(e => e.State == EntityState.Added && e.Entity.OrganizationId == Guid.Empty))
+            {
+                tenantEntry.Entity.OrganizationId = fallbackOrgId;
+            }
+
             var entries = ChangeTracker.Entries()
-                .Where(e => e.Entity is not AuditLog && e.Entity is not RefreshToken &&
+                .Where(e => e.Entity is not AuditLog && e.Entity is not RefreshToken && e.Entity is not Organization &&
                     (e.State == EntityState.Added || e.State == EntityState.Modified || e.State == EntityState.Deleted))
                 .ToList();
 
@@ -184,6 +243,9 @@ namespace EMS.Infrastructure.Persistence
             return new AuditLog
             {
                 Id = Guid.NewGuid(),
+                OrganizationId = (entry.Entity as ITenantScoped)?.OrganizationId
+                    ?? _currentUserService?.OrganizationId
+                    ?? SystemOrganizationIds.DefaultOrganizationId,
                 UserId = _currentUserService?.UserId,
                 IpAddress = _currentUserService?.IpAddress,
                 TableName = entry.Entity.GetType().Name,

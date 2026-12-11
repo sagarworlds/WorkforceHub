@@ -55,3 +55,26 @@ button:disabled {
 .auth-switch a:hover {
   text-decoration: underline;
 }
+.sso-divider {
+  display: flex;
+  align-items: center;
+  text-align: center;
+  margin: 0.9rem 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.sso-divider::before,
+.sso-divider::after {
+  content: '';
+  flex: 1;
+  border-bottom: 1px solid var(--border);
+}
+.sso-divider span {
+  padding: 0 0.6rem;
+}
+.sso-btn {
+  background-color: #0f172a;
+}
+.sso-btn:hover {
+  background-color: #1e293b;
+}

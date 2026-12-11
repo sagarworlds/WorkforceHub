@@ -3,9 +3,10 @@ import { of } from 'rxjs';
 import { LeaveCalendarComponent } from './leave-calendar.component';
 import { LeaveService } from '../leave.service';
 import { DepartmentService } from '../../departments/department.service';
+import { HolidayService } from '../../holidays/holiday.service';
 
 describe('LeaveCalendarComponent', () => {
-  it('renders a 42-day grid and places approved leaves on matching dates', async () => {
+  it('renders a 42-day grid with approved leaves and company holidays', async () => {
     const now = new Date();
     const year = now.getFullYear();
     const month = now.getMonth() + 1;
@@ -34,11 +35,25 @@ describe('LeaveCalendarComponent', () => {
         of([{ id: 'dept-1', name: 'Engineering', description: null, isActive: true }]),
     };
 
+    const mockHolidayService = {
+      getHolidays: () =>
+        of([
+          {
+            id: 'hol-1',
+            name: 'Company Summit Day',
+            date: `${yyyy}-${mm}-15T00:00:00Z`,
+            isRecurringAnnually: false,
+            description: 'Paid holiday',
+          },
+        ]),
+    };
+
     await TestBed.configureTestingModule({
       imports: [LeaveCalendarComponent],
       providers: [
         { provide: LeaveService, useValue: mockLeaveService },
         { provide: DepartmentService, useValue: mockDeptService },
+        { provide: HolidayService, useValue: mockHolidayService },
       ],
     }).compileComponents();
 
@@ -52,7 +67,12 @@ describe('LeaveCalendarComponent', () => {
     expect(matchingCells.length).toBe(2);
     expect(matchingCells[0].items[0].employeeName).toBe('Alice Worker');
 
+    const holidayCells = comp.cells.filter((c) => c.holidays.length > 0);
+    expect(holidayCells.length).toBe(1);
+    expect(holidayCells[0].holidays[0].name).toBe('Company Summit Day');
+
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('Alice Worker · Casual');
+    expect(el.textContent).toContain('Company Summit Day');
   });
 });

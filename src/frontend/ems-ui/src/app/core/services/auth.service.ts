@@ -9,6 +9,9 @@ export interface AuthResponse {
   userId?: string;
   userName: string;
   role: string;
+  organizationId?: string;
+  organizationName?: string | null;
+  organizationSlug?: string | null;
   expiresAt?: string;
   mustChangePassword?: boolean;
   requiresTwoFactor?: boolean;
@@ -33,6 +36,21 @@ export interface RegisterRequest {
   password: string;
   fullName: string;
   inviteCode?: string;
+  organizationSlug?: string;
+}
+
+export interface RegisterOrganizationRequest {
+  organizationName: string;
+  organizationSlug: string;
+  adminUsername: string;
+  adminEmail: string;
+  password: string;
+  fullName: string;
+}
+
+export interface SsoConfigResponse {
+  enabled: boolean;
+  providerName: string;
 }
 
 export interface ResetPasswordRequest {
@@ -45,6 +63,9 @@ export interface AuthSession {
   userId: string;
   userName: string;
   role: string;
+  organizationId?: string;
+  organizationName?: string | null;
+  organizationSlug?: string | null;
   expiresAtMs?: number;
   mustChangePassword?: boolean;
 }
@@ -55,6 +76,9 @@ interface SessionStatusResponse {
   userId?: string;
   userName?: string;
   role?: string;
+  organizationId?: string;
+  organizationName?: string | null;
+  organizationSlug?: string | null;
   mustChangePassword?: boolean;
 }
 
@@ -79,6 +103,9 @@ export class AuthService {
               userId: res.userId,
               userName: res.userName,
               role: res.role,
+              organizationId: res.organizationId,
+              organizationName: res.organizationName,
+              organizationSlug: res.organizationSlug,
               mustChangePassword: res.mustChangePassword
             });
             return of(void 0);
@@ -98,7 +125,7 @@ export class AuthService {
       );
   }
 
-  login(credentials: { username: string; password: string }): Observable<AuthResponse> {
+  login(credentials: { username: string; password: string; organizationSlug?: string }): Observable<AuthResponse> {
     return this.http
       .post<AuthResponse>(`${environment.apiUrl}/api/Auth/login?useCookie=true`, credentials, {
         withCredentials: true
@@ -195,10 +222,24 @@ export class AuthService {
     );
   }
 
-  forgotPassword(email: string): Observable<{ message: string }> {
+  registerOrganization(payload: RegisterOrganizationRequest): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${environment.apiUrl}/api/Auth/register-organization?useCookie=true`, payload, {
+        withCredentials: true
+      })
+      .pipe(tap(res => this.setSessionFromResponse(res)));
+  }
+
+  getSsoConfig(): Observable<SsoConfigResponse> {
+    return this.http.get<SsoConfigResponse>(`${environment.apiUrl}/api/Auth/sso/config`, {
+      withCredentials: true
+    });
+  }
+
+  forgotPassword(email: string, organizationSlug?: string): Observable<{ message: string }> {
     return this.http.post<{ message: string }>(
       `${environment.apiUrl}/api/Auth/forgot-password`,
-      { email },
+      { email, organizationSlug: organizationSlug?.trim() || undefined },
       { withCredentials: true }
     );
   }
@@ -239,6 +280,14 @@ export class AuthService {
     return this.sessionSignal()?.role ?? null;
   }
 
+  getOrganizationName(): string | null {
+    return this.sessionSignal()?.organizationName ?? null;
+  }
+
+  getOrganizationSlug(): string | null {
+    return this.sessionSignal()?.organizationSlug ?? null;
+  }
+
   isAdmin(): boolean {
     return this.getRole() === 'Admin';
   }
@@ -273,6 +322,9 @@ export class AuthService {
       userId: res.userId || '',
       userName: res.userName,
       role: res.role,
+      organizationId: res.organizationId,
+      organizationName: res.organizationName,
+      organizationSlug: res.organizationSlug,
       expiresAtMs: parsedExp && !Number.isNaN(parsedExp) ? parsedExp : undefined,
       mustChangePassword: res.mustChangePassword
     });

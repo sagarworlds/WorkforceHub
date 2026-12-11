@@ -5,6 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 import { catchError, forkJoin, of } from 'rxjs';
 import { LeaveService, CreateLeaveRequest, LeaveBalance } from '../leave.service';
 import { EmployeeService, Employee } from '../../employees/employee.service';
+import { Holiday, HolidayService, countWorkingDaysExcludingHolidays } from '../../holidays/holiday.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
 
@@ -19,6 +20,7 @@ export class LeaveFormComponent implements OnInit {
   private fb = inject(FormBuilder);
   private leaveService = inject(LeaveService);
   private employeeService = inject(EmployeeService);
+  private holidayService = inject(HolidayService, { optional: true });
   private authService = inject(AuthService);
   private toastService = inject(ToastService);
   private router = inject(Router);
@@ -27,6 +29,8 @@ export class LeaveFormComponent implements OnInit {
   employees: Employee[] = [];
   currentEmployee: Employee | null = null;
   balances: LeaveBalance[] = [];
+  holidays: Holiday[] = [];
+  private loadedHolidayYear?: number;
   isAdmin = false;
   isLoading = false;
   isSubmitting = false;
@@ -35,12 +39,20 @@ export class LeaveFormComponent implements OnInit {
   ngOnInit(): void {
     this.isAdmin = this.authService.isAdmin();
     this.initForm();
+    this.loadHolidaysForYear(new Date().getFullYear());
 
     this.leaveForm.get('employeeId')?.valueChanges.subscribe((empId: string) => {
       if (empId) {
         this.loadBalances(empId);
       } else {
         this.balances = [];
+      }
+    });
+
+    this.leaveForm.get('startDate')?.valueChanges.subscribe((startStr: string) => {
+      const year = startStr ? Number(startStr.slice(0, 4)) : 0;
+      if (year > 1900 && year !== this.loadedHolidayYear) {
+        this.loadHolidaysForYear(year);
       }
     });
 
@@ -55,6 +67,28 @@ export class LeaveFormComponent implements OnInit {
     const selectedType = this.leaveForm?.get('leaveType')?.value;
     if (!selectedType) return null;
     return this.balances.find(b => b.leaveType === selectedType) ?? null;
+  }
+
+  get workingDaysPreview(): number | null {
+    const startStr = this.leaveForm?.get('startDate')?.value;
+    const endStr = this.leaveForm?.get('endDate')?.value;
+    if (!startStr || !endStr || endStr < startStr) {
+      return null;
+    }
+    return countWorkingDaysExcludingHolidays(startStr, endStr, this.holidays);
+  }
+
+  private loadHolidaysForYear(year: number): void {
+    if (!this.holidayService) {
+      return;
+    }
+    this.loadedHolidayYear = year;
+    this.holidayService
+      .getHolidays(year)
+      .pipe(catchError(() => of([] as Holiday[])))
+      .subscribe((list) => {
+        this.holidays = list;
+      });
   }
 
   private initForm(): void {
@@ -132,8 +166,16 @@ export class LeaveFormComponent implements OnInit {
       return;
     }
 
-    const diffTime = Math.abs(end.getTime() - start.getTime());
-    const totalDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+    const totalDays = countWorkingDaysExcludingHolidays(
+      formValue.startDate,
+      formValue.endDate,
+      this.holidays
+    );
+    if (totalDays <= 0) {
+      this.errorMessage = 'Selected dates contain no working days (weekends and company holidays are excluded).';
+      this.isSubmitting = false;
+      return;
+    }
 
     const payload: CreateLeaveRequest = {
       employeeId: formValue.employeeId,

@@ -1,0 +1,88 @@
+<div class="login-container">
+  <div class="login-card">
+    <h2>Create Organization Workspace</h2>
+    <p style="color: var(--text-muted); font-size: 0.875rem; margin-bottom: 1rem">
+      Provision an isolated WorkforceHub workspace with its own admin and directory.
+    </p>
+
+    <form [formGroup]="orgForm" (ngSubmit)="onSubmit()">
+      <div class="form-group">
+        <label for="organizationName">Company / Workspace Name</label>
+        <input
+          id="organizationName"
+          type="text"
+          formControlName="organizationName"
+          placeholder="Acme Corporation"
+          (input)="onOrganizationNameInput()"
+        />
+        <div *ngIf="isFieldInvalid('organizationName')" class="error">
+          Organization name is required.
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="organizationSlug">Workspace Slug</label>
+        <input
+          id="organizationSlug"
+          type="text"
+          formControlName="organizationSlug"
+          placeholder="acme-corp"
+        />
+        <div *ngIf="isFieldInvalid('organizationSlug')" class="error">
+          Use lowercase letters, numbers, and hyphens (2-80 chars).
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="fullName">Admin Full Name</label>
+        <input id="fullName" type="text" formControlName="fullName" placeholder="Jane Doe" />
+        <div *ngIf="isFieldInvalid('fullName')" class="error">Full name is required.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="adminEmail">Admin Work Email</label>
+        <input
+          id="adminEmail"
+          type="email"
+          formControlName="adminEmail"
+          placeholder="jane@acme.com"
+          autocomplete="email"
+        />
+        <div *ngIf="isFieldInvalid('adminEmail')" class="error">Enter a valid work email.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="adminUsername">Admin Username</label>
+        <input
+          id="adminUsername"
+          type="text"
+          formControlName="adminUsername"
+          placeholder="admin.acme"
+          autocomplete="username"
+        />
+        <div *ngIf="isFieldInvalid('adminUsername')" class="error">
+          Use at least 3 valid characters.
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input
+          id="password"
+          type="password"
+          formControlName="password"
+          autocomplete="new-password"
+        />
+        <div *ngIf="isFieldInvalid('password')" class="error">{{ passwordHint }}</div>
+      </div>
+
+      <p *ngIf="errorMessage" class="error">{{ errorMessage }}</p>
+
+      <button type="submit" [disabled]="isLoading">
+        {{ isLoading ? 'Creating Workspace...' : 'Create Workspace' }}
+      </button>
+    </form>
+
+    <p class="auth-switch">Already have a workspace? <a routerLink="/login">Back to Login</a></p>
+  </div>
+</div>

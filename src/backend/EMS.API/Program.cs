@@ -87,6 +87,11 @@ builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
 builder.Services.AddSingleton<IRealtimeNotificationService, RealtimeNotificationService>();
+builder.Services.AddSingleton<ApiMetricsService>();
+builder.Services.AddHttpClient("Oidc", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
 
 // Dependency Injection
 builder.Services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
@@ -95,6 +100,7 @@ builder.Services.AddScoped<IDesignationService, DesignationService>();
 builder.Services.AddScoped<IEmployeeService, EmployeeService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<ILeaveService, LeaveService>();
+builder.Services.AddScoped<IHolidayService, HolidayService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<ISecurityAuditLogger, SecurityAuditLogger>();
@@ -148,8 +154,11 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
                 var userIdValue = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
                     ?? context.Principal?.FindFirstValue("sub");
                 var verValue = context.Principal?.FindFirstValue("ver");
+                var orgValue = context.Principal?.FindFirstValue("org");
 
-                if (!Guid.TryParse(userIdValue, out var userId) || !int.TryParse(verValue, out var tokenVersion))
+                if (!Guid.TryParse(userIdValue, out var userId) ||
+                    !int.TryParse(verValue, out var tokenVersion) ||
+                    !Guid.TryParse(orgValue, out var tokenOrgId))
                 {
                     context.Fail("Invalid session claims.");
                     return;
@@ -157,12 +166,16 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 
                 var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
                 var account = await db.Users
+                    .IgnoreQueryFilters()
                     .AsNoTracking()
                     .Where(u => u.Id == userId)
-                    .Select(u => new { u.IsActive, u.TokenVersion })
+                    .Select(u => new { u.IsActive, u.TokenVersion, u.OrganizationId })
                     .FirstOrDefaultAsync();
 
-                if (account == null || !account.IsActive || account.TokenVersion != tokenVersion)
+                if (account == null ||
+                    !account.IsActive ||
+                    account.TokenVersion != tokenVersion ||
+                    account.OrganizationId != tokenOrgId)
                 {
                     context.Fail("Session has been revoked or deactivated.");
                 }
@@ -250,6 +263,25 @@ if (app.Configuration.GetValue<bool>("ForwardedHeaders:Enabled"))
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
+app.Use(async (context, next) =>
+{
+    if (string.Equals(context.Request.Path.Value, "/metrics", StringComparison.OrdinalIgnoreCase))
+    {
+        await next();
+        return;
+    }
+
+    var metrics = context.RequestServices.GetRequiredService<ApiMetricsService>();
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    await next();
+    sw.Stop();
+    metrics.RecordRequest(
+        context.Request.Method,
+        context.Request.Path.Value ?? "/",
+        context.Response.StatusCode,
+        sw.Elapsed.TotalSeconds);
+});
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -274,6 +306,18 @@ app.UseAuthorization();
 app.MapHealthChecks("/health", CreateHealthCheckOptions(_ => false)).AllowAnonymous();
 app.MapHealthChecks("/health/live", CreateHealthCheckOptions(_ => false)).AllowAnonymous();
 app.MapHealthChecks("/health/ready", CreateHealthCheckOptions(r => r.Tags.Contains("ready"))).AllowAnonymous();
+
+var metricsEndpoint = app.MapGet("/metrics", (ApiMetricsService metrics) =>
+    Results.Text(metrics.RenderPrometheusText(), "text/plain; version=0.0.4; charset=utf-8"));
+if (app.Configuration.GetValue<bool>("Metrics:AllowAnonymousScrape"))
+{
+    metricsEndpoint.AllowAnonymous();
+}
+else
+{
+    metricsEndpoint.RequireAuthorization(policy => policy.RequireRole("Admin"));
+}
+
 app.MapControllers();
 
 app.Run();

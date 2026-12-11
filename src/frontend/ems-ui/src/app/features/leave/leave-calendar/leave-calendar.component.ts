@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { catchError, forkJoin, of } from 'rxjs';
 import { LeaveService, TeamLeaveCalendarItem } from '../leave.service';
 import { DepartmentService, Department } from '../../departments/department.service';
+import { Holiday, HolidayService, matchesHolidayDate } from '../../holidays/holiday.service';
 
 interface CalendarDayCell {
   dateStr: string;
@@ -11,6 +12,7 @@ interface CalendarDayCell {
   inCurrentMonth: boolean;
   isToday: boolean;
   items: TeamLeaveCalendarItem[];
+  holidays: Holiday[];
 }
 
 @Component({
@@ -23,6 +25,7 @@ interface CalendarDayCell {
 export class LeaveCalendarComponent implements OnInit {
   private leaveService = inject(LeaveService);
   private departmentService = inject(DepartmentService);
+  private holidayService = inject(HolidayService, { optional: true });
 
   readonly weekdayHeaders = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -32,6 +35,7 @@ export class LeaveCalendarComponent implements OnInit {
 
   departments: Department[] = [];
   items: TeamLeaveCalendarItem[] = [];
+  holidays: Holiday[] = [];
   cells: CalendarDayCell[] = [];
   isLoading = false;
   errorMessage = '';
@@ -51,16 +55,22 @@ export class LeaveCalendarComponent implements OnInit {
     this.isLoading = true;
     this.errorMessage = '';
 
+    const holidays$ = this.holidayService
+      ? this.holidayService.getHolidays(this.currentYear).pipe(catchError(() => of([])))
+      : of([] as Holiday[]);
+
     forkJoin({
       depts: this.departmentService.getDepartments().pipe(catchError(() => of([]))),
+      holidays: holidays$,
       calendar: this.leaveService.getCalendar(
         this.currentYear,
         this.currentMonth,
         this.selectedDepartmentId || undefined,
       ),
     }).subscribe({
-      next: ({ depts, calendar }) => {
+      next: ({ depts, holidays, calendar }) => {
         this.departments = depts;
+        this.holidays = holidays;
         this.items = calendar;
         this.buildGrid();
         this.isLoading = false;
@@ -75,19 +85,30 @@ export class LeaveCalendarComponent implements OnInit {
   loadCalendar(): void {
     this.isLoading = true;
     this.errorMessage = '';
-    this.leaveService
-      .getCalendar(this.currentYear, this.currentMonth, this.selectedDepartmentId || undefined)
-      .subscribe({
-        next: (calendar) => {
-          this.items = calendar;
-          this.buildGrid();
-          this.isLoading = false;
-        },
-        error: (err) => {
-          this.errorMessage = err?.error?.detail || 'Failed to load team leave calendar.';
-          this.isLoading = false;
-        },
-      });
+
+    const holidays$ = this.holidayService
+      ? this.holidayService.getHolidays(this.currentYear).pipe(catchError(() => of([])))
+      : of([] as Holiday[]);
+
+    forkJoin({
+      holidays: holidays$,
+      calendar: this.leaveService.getCalendar(
+        this.currentYear,
+        this.currentMonth,
+        this.selectedDepartmentId || undefined,
+      ),
+    }).subscribe({
+      next: ({ holidays, calendar }) => {
+        this.holidays = holidays;
+        this.items = calendar;
+        this.buildGrid();
+        this.isLoading = false;
+      },
+      error: (err) => {
+        this.errorMessage = err?.error?.detail || 'Failed to load team leave calendar.';
+        this.isLoading = false;
+      },
+    });
   }
 
   previousMonth(): void {
@@ -143,12 +164,17 @@ export class LeaveCalendarComponent implements OnInit {
         return dateStr >= start && dateStr <= end;
       });
 
+      const matchingHolidays = this.holidays.filter((holiday) =>
+        matchesHolidayDate(dateStr, holiday),
+      );
+
       result.push({
         dateStr,
         dayNumber: d.getDate(),
         inCurrentMonth: d.getMonth() + 1 === this.currentMonth,
         isToday: dateStr === todayStr,
         items: matching,
+        holidays: matchingHolidays,
       });
     }
 

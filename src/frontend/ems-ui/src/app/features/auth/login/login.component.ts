@@ -1,8 +1,10 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
-import { AuthService } from '../../../core/services/auth.service';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { catchError, of } from 'rxjs';
+import { AuthService, SsoConfigResponse } from '../../../core/services/auth.service';
+import { environment } from '../../../../environments/environment';
 
 @Component({
   selector: 'app-login',
@@ -14,18 +16,37 @@ import { AuthService } from '../../../core/services/auth.service';
 export class LoginComponent implements OnInit {
   private authService = inject(AuthService);
   private router = inject(Router);
+  private route = inject(ActivatedRoute, { optional: true });
 
-  credentials = { username: '', password: '' };
+  credentials = { username: '', password: '', organizationSlug: '' };
   mfaChallengeToken: string | null = null;
   mfaCode = '';
   useRecoveryCode = false;
+  ssoConfig: SsoConfigResponse = { enabled: false, providerName: 'Single Sign-On' };
   errorMessage = '';
   isLoading = false;
 
   ngOnInit(): void {
     if (this.authService.isAuthenticated()) {
       this.router.navigate([this.authService.mustChangePassword() ? '/change-password' : '/dashboard']);
+      return;
     }
+
+    const params = this.route?.snapshot?.queryParamMap;
+    const ssoError = params?.get('ssoError');
+    const mfaChallenge = params?.get('mfaChallenge');
+    if (ssoError) {
+      this.errorMessage = ssoError;
+    } else if (mfaChallenge) {
+      this.mfaChallengeToken = mfaChallenge;
+    }
+
+    this.authService
+      .getSsoConfig()
+      .pipe(catchError(() => of<SsoConfigResponse>({ enabled: false, providerName: 'Single Sign-On' })))
+      .subscribe((cfg) => {
+        this.ssoConfig = cfg;
+      });
   }
 
   onLogin(): void {
@@ -33,7 +54,14 @@ export class LoginComponent implements OnInit {
     this.isLoading = true;
     this.errorMessage = '';
 
-    this.authService.login(this.credentials).subscribe({
+    const slug = this.credentials.organizationSlug.trim().toLowerCase();
+    this.authService
+      .login({
+        username: this.credentials.username,
+        password: this.credentials.password,
+        organizationSlug: slug || undefined
+      })
+      .subscribe({
       next: (res) => {
         this.isLoading = false;
         if (res.requiresTwoFactor && res.twoFactorChallengeToken) {
@@ -79,5 +107,11 @@ export class LoginComponent implements OnInit {
     this.mfaCode = '';
     this.useRecoveryCode = false;
     this.errorMessage = '';
+  }
+
+  onSsoLogin(): void {
+    const slug = this.credentials.organizationSlug.trim().toLowerCase();
+    const base = `${environment.apiUrl}/api/Auth/sso/login`;
+    window.location.href = slug ? `${base}?organizationSlug=${encodeURIComponent(slug)}` : base;
   }
 }

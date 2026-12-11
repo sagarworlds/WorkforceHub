@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
@@ -118,6 +119,58 @@ namespace EMS.API.Controllers
                 new { recordCount = records.Count() });
 
             return File(csvBytes, "text/csv", $"attendance-{DateTime.UtcNow:yyyyMMdd}.csv");
+        }
+
+        [HttpGet("timesheet-export")]
+        [Authorize(Roles = "Admin,Manager")]
+        public async Task<IActionResult> ExportTimesheet(
+            [FromQuery] int? year = null,
+            [FromQuery] int? month = null)
+        {
+            var (_, _, departmentId, _) = await ResolveTeamScopeAsync(_employeeService, null);
+            var now = DateTime.UtcNow;
+            var targetYear = year ?? now.Year;
+            var targetMonth = month ?? now.Month;
+
+            var rows = (await _attendanceService.GetMonthlyTimesheetAsync(targetYear, targetMonth, departmentId)).ToList();
+            var headers = new[]
+            {
+                "Employee",
+                "Department",
+                "Year",
+                "Month",
+                "WorkingDaysInMonth",
+                "PresentDays",
+                "LateDays",
+                "HalfDays",
+                "AbsentDays",
+                "TotalHoursWorked",
+                "ApprovedLeaveDays"
+            };
+
+            var csvBytes = CsvExporter.BuildCsv(headers, rows, r => new[]
+            {
+                r.EmployeeName,
+                r.DepartmentName,
+                r.Year.ToString(CultureInfo.InvariantCulture),
+                r.Month.ToString("00", CultureInfo.InvariantCulture),
+                r.WorkingDaysInMonth.ToString("0.##", CultureInfo.InvariantCulture),
+                r.PresentDays.ToString(CultureInfo.InvariantCulture),
+                r.LateDays.ToString(CultureInfo.InvariantCulture),
+                r.HalfDays.ToString(CultureInfo.InvariantCulture),
+                r.AbsentDays.ToString(CultureInfo.InvariantCulture),
+                r.TotalHoursWorked.ToString("0.##", CultureInfo.InvariantCulture),
+                r.ApprovedLeaveDays.ToString("0.##", CultureInfo.InvariantCulture)
+            });
+
+            await _securityAuditLogger.LogAsync(
+                "Attendance",
+                "TimesheetCsvExported",
+                CurrentUser.UserId,
+                $"{targetYear}-{targetMonth:00}",
+                new { rowCount = rows.Count, year = targetYear, month = targetMonth });
+
+            return File(csvBytes, "text/csv", $"timesheet-{targetYear}-{targetMonth:00}.csv");
         }
 
         [HttpPost]

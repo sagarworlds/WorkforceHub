@@ -23,6 +23,15 @@ namespace EMS.API.Services
             }
         }
 
+        public Guid? OrganizationId
+        {
+            get
+            {
+                var claimValue = _httpContextAccessor.HttpContext?.User?.FindFirstValue("org");
+                return Guid.TryParse(claimValue, out var orgId) ? orgId : null;
+            }
+        }
+
         public string? Role => _httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.Role);
 
         public string? IpAddress => _httpContextAccessor.HttpContext?.Connection?.RemoteIpAddress?.ToString();

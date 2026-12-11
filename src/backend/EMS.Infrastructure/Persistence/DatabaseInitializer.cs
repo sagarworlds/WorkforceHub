@@ -53,6 +53,19 @@ namespace EMS.Infrastructure.Persistence
 
             var changed = false;
 
+            if (!await context.Organizations.AnyAsync(o => o.Id == SystemOrganizationIds.DefaultOrganizationId))
+            {
+                context.Organizations.Add(new Organization
+                {
+                    Id = SystemOrganizationIds.DefaultOrganizationId,
+                    Name = SystemOrganizationIds.DefaultOrganizationName,
+                    Slug = SystemOrganizationIds.DefaultOrganizationSlug,
+                    IsActive = true,
+                    CreatedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+                });
+                await context.SaveChangesAsync();
+            }
+
             var systemRoles = new (Guid Id, string Name)[]
             {
                 (AdminRoleId, "Admin"),
@@ -108,6 +121,7 @@ namespace EMS.Infrastructure.Persistence
                 {
                     var matchingUser = users.FirstOrDefault(u =>
                         u.IsEmailVerified &&
+                        u.OrganizationId == emp.OrganizationId &&
                         u.Email.Equals(emp.Email, StringComparison.OrdinalIgnoreCase) &&
                         !linkedUserIds.Contains(u.Id));
 

@@ -1,0 +1,22 @@
+.holiday-form-card {
+  margin-bottom: 1.5rem;
+}
+
+.holiday-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.9rem;
+  align-items: end;
+}
+
+.recurring-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.45rem;
+}
+
+.submit-wrap {
+  display: flex;
+  justify-content: flex-end;
+}

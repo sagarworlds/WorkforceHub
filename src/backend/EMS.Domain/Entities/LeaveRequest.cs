@@ -2,9 +2,10 @@ using System;
 
 namespace EMS.Domain.Entities
 {
-    public class LeaveRequest
+    public class LeaveRequest : ITenantScoped
     {
         public Guid Id { get; set; }
+        public Guid OrganizationId { get; set; }
         public Guid EmployeeId { get; set; }
         public string LeaveType { get; set; } = string.Empty; // Sick, Casual, Earned, etc.
         public DateTime StartDate { get; set; }

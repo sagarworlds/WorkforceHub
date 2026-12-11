@@ -77,4 +77,15 @@ export class AttendanceService {
       responseType: 'blob'
     });
   }
+
+  exportTimesheetCsv(year: number, month: number, departmentId?: string): Observable<Blob> {
+    let params = new HttpParams()
+      .set('year', String(year))
+      .set('month', String(month));
+    if (departmentId) params = params.set('departmentId', departmentId);
+    return this.http.get(`${environment.apiUrl}/${this.endpoint}/timesheet-export`, {
+      params,
+      responseType: 'blob'
+    });
+  }
 }

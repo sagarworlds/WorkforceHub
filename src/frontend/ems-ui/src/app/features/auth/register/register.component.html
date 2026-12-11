@@ -21,6 +21,12 @@
       </div>
 
       <div class="form-group">
+        <label for="organizationSlug">Workspace Slug (Optional)</label>
+        <input id="organizationSlug" type="text" formControlName="organizationSlug" placeholder="default" autocomplete="organization">
+        <div *ngIf="isFieldInvalid('organizationSlug')" class="error-msg">Use lowercase letters, numbers, and hyphens only.</div>
+      </div>
+
+      <div class="form-group">
         <label for="inviteCode">Invitation Code (if pre-registered by HR)</label>
         <input id="inviteCode" type="text" formControlName="inviteCode" placeholder="Optional single-use invite code" autocomplete="off">
       </div>

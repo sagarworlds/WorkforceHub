@@ -21,7 +21,7 @@ namespace EMS.Infrastructure.Repositories
 
         public async Task<T?> GetByIdAsync(Guid id)
         {
-            return await _dbSet.FindAsync(id);
+            return await _dbSet.FirstOrDefaultAsync(e => EF.Property<Guid>(e, "Id") == id);
         }
 
         public async Task<IEnumerable<T>> GetAllAsync()
@@ -37,6 +37,14 @@ namespace EMS.Infrastructure.Repositories
         public async Task<List<T>> QueryAsync(Func<IQueryable<T>, IQueryable<T>> transform)
         {
             return await transform(_dbSet.AsNoTracking()).ToListAsync();
+        }
+
+        public async Task<List<T>> QueryUnscopedAsync(Func<IQueryable<T>, IQueryable<T>> transform, bool asNoTracking = false)
+        {
+            IQueryable<T> baseQuery = asNoTracking
+                ? _dbSet.IgnoreQueryFilters().AsNoTracking()
+                : _dbSet.IgnoreQueryFilters();
+            return await transform(baseQuery).ToListAsync();
         }
 
         public async Task<(List<T> Items, int TotalCount)> GetPagedAsync(

@@ -10,6 +10,7 @@ namespace EMS.Application.Interfaces.Services
             string action,
             Guid? userId = null,
             string? recordId = null,
-            object? details = null);
+            object? details = null,
+            Guid? organizationId = null);
     }
 }

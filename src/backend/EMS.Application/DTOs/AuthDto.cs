@@ -6,6 +6,7 @@ namespace EMS.Application.DTOs
     {
         public string Username { get; set; } = string.Empty;
         public string Password { get; set; } = string.Empty;
+        public string? OrganizationSlug { get; set; }
     }
 
     public class RegisterDto
@@ -15,6 +16,24 @@ namespace EMS.Application.DTOs
         public string Password { get; set; } = string.Empty;
         public string FullName { get; set; } = string.Empty;
         public string? InviteCode { get; set; }
+        public string? OrganizationSlug { get; set; }
+    }
+
+    public class RegisterOrganizationDto
+    {
+        public string OrganizationName { get; set; } = string.Empty;
+        public string OrganizationSlug { get; set; } = string.Empty;
+        public string AdminUsername { get; set; } = string.Empty;
+        public string AdminEmail { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+        public string FullName { get; set; } = string.Empty;
+    }
+
+    public class OrganizationSummaryDto
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Slug { get; set; } = string.Empty;
     }
 
     public class AdminCreateUserDto
@@ -33,6 +52,9 @@ namespace EMS.Application.DTOs
         public Guid UserId { get; set; }
         public string UserName { get; set; } = string.Empty;
         public string Role { get; set; } = string.Empty;
+        public Guid OrganizationId { get; set; }
+        public string OrganizationName { get; set; } = string.Empty;
+        public string OrganizationSlug { get; set; } = string.Empty;
         public DateTime ExpiresAt { get; set; }
         public bool MustChangePassword { get; set; }
         public bool RequiresTwoFactor { get; set; }
@@ -47,6 +69,7 @@ namespace EMS.Application.DTOs
     public class ForgotPasswordDto
     {
         public string Email { get; set; } = string.Empty;
+        public string? OrganizationSlug { get; set; }
     }
 
     public class ResetPasswordDto
@@ -54,6 +77,7 @@ namespace EMS.Application.DTOs
         public string Email { get; set; } = string.Empty;
         public string Token { get; set; } = string.Empty;
         public string NewPassword { get; set; } = string.Empty;
+        public string? OrganizationSlug { get; set; }
     }
 
     public class VerifyTwoFactorDto

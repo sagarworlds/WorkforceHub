@@ -20,6 +20,7 @@ namespace EMS.API.Middleware
             "/api/auth/login",
             "/api/auth/verify-2fa",
             "/api/auth/register",
+            "/api/auth/register-organization",
             "/api/auth/forgot-password",
             "/api/auth/reset-password"
         };

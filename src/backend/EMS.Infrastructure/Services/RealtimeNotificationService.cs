@@ -6,6 +6,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
 using EMS.Application.Interfaces.Services;
+using EMS.Domain.Entities;
 
 namespace EMS.Infrastructure.Services
 {
@@ -20,9 +21,17 @@ namespace EMS.Infrastructure.Services
             NotificationEventDto notification,
             Guid? targetUserId = null,
             Guid? targetDepartmentId = null,
-            bool notifyManagersAndAdmins = false)
+            bool notifyManagersAndAdmins = false,
+            Guid? organizationId = null)
         {
-            var entry = new StoredNotification(notification, targetUserId, targetDepartmentId, notifyManagersAndAdmins);
+            var effectiveOrgId = organizationId ?? SystemOrganizationIds.DefaultOrganizationId;
+            var entry = new StoredNotification(
+                notification,
+                effectiveOrgId,
+                targetUserId,
+                targetDepartmentId,
+                notifyManagersAndAdmins);
+
             _recent.Enqueue(entry);
             while (_recent.Count > MaxRecentHistory && _recent.TryDequeue(out _))
             {
@@ -30,7 +39,7 @@ namespace EMS.Infrastructure.Services
 
             foreach (var subscriber in _subscribers.Values)
             {
-                if (IsVisibleTo(entry, subscriber.UserId, subscriber.Role, subscriber.DepartmentId))
+                if (IsVisibleTo(entry, subscriber.OrganizationId, subscriber.UserId, subscriber.Role, subscriber.DepartmentId))
                 {
                     subscriber.Channel.Writer.TryWrite(notification);
                 }
@@ -43,20 +52,23 @@ namespace EMS.Infrastructure.Services
             Guid userId,
             string role,
             Guid? departmentId,
-            int limit = 15)
+            int limit = 15,
+            Guid? organizationId = null)
         {
+            var effectiveOrgId = organizationId ?? SystemOrganizationIds.DefaultOrganizationId;
             var clamped = Math.Clamp(limit, 1, 50);
             return _recent
                 .Reverse()
-                .Where(entry => IsVisibleTo(entry, userId, role, departmentId))
+                .Where(entry => IsVisibleTo(entry, effectiveOrgId, userId, role, departmentId))
                 .Take(clamped)
                 .Select(entry => entry.Notification)
                 .ToList();
         }
 
-        public NotificationSubscription Subscribe(Guid userId, string role, Guid? departmentId)
+        public NotificationSubscription Subscribe(Guid userId, string role, Guid? departmentId, Guid? organizationId = null)
         {
             var id = Guid.NewGuid();
+            var effectiveOrgId = organizationId ?? SystemOrganizationIds.DefaultOrganizationId;
             var channel = Channel.CreateBounded<NotificationEventDto>(new BoundedChannelOptions(50)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
@@ -64,7 +76,7 @@ namespace EMS.Infrastructure.Services
                 SingleWriter = false
             });
 
-            _subscribers[id] = new Subscriber(userId, role, departmentId, channel);
+            _subscribers[id] = new Subscriber(effectiveOrgId, userId, role, departmentId, channel);
 
             return new NotificationSubscription(channel.Reader, () =>
             {
@@ -77,10 +89,16 @@ namespace EMS.Infrastructure.Services
 
         private static bool IsVisibleTo(
             StoredNotification entry,
+            Guid subscriberOrganizationId,
             Guid userId,
             string role,
             Guid? departmentId)
         {
+            if (entry.OrganizationId != subscriberOrganizationId)
+            {
+                return false;
+            }
+
             if (entry.TargetUserId.HasValue)
             {
                 return entry.TargetUserId.Value == userId;
@@ -106,6 +124,7 @@ namespace EMS.Infrastructure.Services
         }
 
         private sealed record Subscriber(
+            Guid OrganizationId,
             Guid UserId,
             string Role,
             Guid? DepartmentId,
@@ -113,6 +132,7 @@ namespace EMS.Infrastructure.Services
 
         private sealed record StoredNotification(
             NotificationEventDto Notification,
+            Guid OrganizationId,
             Guid? TargetUserId,
             Guid? TargetDepartmentId,
             bool NotifyManagersAndAdmins);

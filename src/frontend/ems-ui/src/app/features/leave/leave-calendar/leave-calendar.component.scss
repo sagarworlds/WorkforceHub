@@ -60,6 +60,22 @@
   text-overflow: ellipsis;
 }
 
+.holiday-cell {
+  background: #fffbeb;
+}
+
+.holiday-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.15rem 0.35rem;
+  border-radius: 4px;
+  background: #fef3c7;
+  color: #92400e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 768px) {
   .calendar-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

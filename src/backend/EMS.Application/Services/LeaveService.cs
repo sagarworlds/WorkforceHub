@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
 using EMS.Application.Exceptions;
+using EMS.Application.Helpers;
 using EMS.Application.Interfaces;
 using EMS.Application.Interfaces.Services;
 using EMS.Application.Mappings;
@@ -27,6 +28,7 @@ namespace EMS.Application.Services
         private readonly IGenericRepository<Employee> _employeeRepository;
         private readonly IEmailSender? _emailSender;
         private readonly IGenericRepository<Department>? _departmentRepository;
+        private readonly IGenericRepository<CompanyHoliday>? _holidayRepository;
         private readonly IRealtimeNotificationService? _notificationService;
 
         public LeaveService(
@@ -34,13 +36,15 @@ namespace EMS.Application.Services
             IGenericRepository<Employee> employeeRepository,
             IEmailSender? emailSender = null,
             IGenericRepository<Department>? departmentRepository = null,
-            IRealtimeNotificationService? notificationService = null)
+            IRealtimeNotificationService? notificationService = null,
+            IGenericRepository<CompanyHoliday>? holidayRepository = null)
         {
             _repository = repository;
             _employeeRepository = employeeRepository;
             _emailSender = emailSender;
             _departmentRepository = departmentRepository;
             _notificationService = notificationService;
+            _holidayRepository = holidayRepository;
         }
 
         public async Task<IEnumerable<LeaveRequestDto>> GetAllAsync(Guid? departmentId = null)
@@ -277,7 +281,12 @@ namespace EMS.Application.Services
             if (hasOverlap)
                 throw new ConflictException("A pending or approved leave request already overlaps with these dates.");
 
-            var calculatedDays = (decimal)((endDate - startDate).TotalDays + 1);
+            var holidays = _holidayRepository != null
+                ? (await _holidayRepository.GetAllAsync()).ToList()
+                : null;
+            var calculatedDays = WorkingDaysHelper.CountWorkingDays(startDate, endDate, holidays);
+            if (calculatedDays <= 0m)
+                throw new BusinessRuleException("Leave request must include at least one working day (excluding weekends and company holidays).");
 
             if (AnnualAllowances[canonicalType] is decimal allowance)
             {
@@ -320,11 +329,12 @@ namespace EMS.Application.Services
                         {
                             Type = "LeaveRequested",
                             Title = "New Leave Request",
-                            Message = $"{fullName} requested {calculatedDays:0.##} day(s) of {canonicalType} leave ({startDate:yyyy-MM-dd} to {endDate:yyyy-MM-dd}).",
+                            Message = $"{fullName} requested {calculatedDays:0.##} working day(s) of {canonicalType} leave ({startDate:yyyy-MM-dd} to {endDate:yyyy-MM-dd}).",
                             RelatedUrl = "/leave"
                         },
                         targetDepartmentId: employee.DepartmentId,
-                        notifyManagersAndAdmins: true);
+                        notifyManagersAndAdmins: true,
+                        organizationId: employee.OrganizationId);
                 }
                 catch
                 {
@@ -383,7 +393,8 @@ namespace EMS.Application.Services
                                 Message = $"Your {leave.LeaveType} leave ({leave.StartDate:yyyy-MM-dd} to {leave.EndDate:yyyy-MM-dd}) was {status.ToLowerInvariant()}.",
                                 RelatedUrl = "/leave"
                             },
-                            targetUserId: employee.ApplicationUserId.Value);
+                            targetUserId: employee.ApplicationUserId.Value,
+                            organizationId: employee.OrganizationId);
                     }
                     catch
                     {

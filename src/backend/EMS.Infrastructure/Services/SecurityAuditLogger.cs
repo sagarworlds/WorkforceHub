@@ -30,15 +30,18 @@ namespace EMS.Infrastructure.Services
             string action,
             Guid? userId = null,
             string? recordId = null,
-            object? details = null)
+            object? details = null,
+            Guid? organizationId = null)
         {
             var effectiveUserId = userId ?? _currentUser.UserId;
+            var effectiveOrgId = organizationId ?? _currentUser.OrganizationId ?? SystemOrganizationIds.DefaultOrganizationId;
             var ipAddress = _currentUser.IpAddress;
             var serializedDetails = details != null ? JsonSerializer.Serialize(details) : null;
 
             _context.AuditLogs.Add(new AuditLog
             {
                 Id = Guid.NewGuid(),
+                OrganizationId = effectiveOrgId,
                 UserId = effectiveUserId,
                 TableName = tableName,
                 Action = action,
@@ -51,9 +54,10 @@ namespace EMS.Infrastructure.Services
             await _context.SaveChangesAsync();
 
             _logger.LogInformation(
-                "SecurityEvent {TableName}:{Action} User={UserId} Record={RecordId} IP={IpAddress}",
+                "SecurityEvent {TableName}:{Action} Org={OrganizationId} User={UserId} Record={RecordId} IP={IpAddress}",
                 tableName,
                 action,
+                effectiveOrgId,
                 effectiveUserId,
                 recordId,
                 ipAddress);

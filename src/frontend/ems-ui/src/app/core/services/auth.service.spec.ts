@@ -105,4 +105,49 @@ describe('AuthService', () => {
     expect(service.isAuthenticated()).toBe(true);
     expect(service.getUserName()).toBe('admin');
   });
+
+  it('should register an organization workspace and store organization session metadata', () => {
+    service
+      .registerOrganization({
+        organizationName: 'Acme Corp',
+        organizationSlug: 'acme',
+        adminUsername: 'acmeadmin',
+        adminEmail: 'admin@acme.com',
+        password: 'StrongPassword#2026!',
+        fullName: 'Acme Admin',
+      })
+      .subscribe();
+
+    const req = httpMock.expectOne((r) =>
+      r.url.endsWith('/api/Auth/register-organization?useCookie=true'),
+    );
+    expect(req.request.method).toBe('POST');
+    expect(req.request.withCredentials).toBe(true);
+    req.flush({
+      token: null,
+      userId: 'u-acme-1',
+      userName: 'acmeadmin',
+      role: 'Admin',
+      organizationId: '00000000-0000-0000-0000-000000000099',
+      organizationName: 'Acme Corp',
+      organizationSlug: 'acme',
+    });
+
+    expect(service.isAuthenticated()).toBe(true);
+    expect(service.isAdmin()).toBe(true);
+    expect(service.getOrganizationName()).toBe('Acme Corp');
+    expect(service.getOrganizationSlug()).toBe('acme');
+  });
+
+  it('should fetch OIDC SSO config without requiring credentials failure', () => {
+    let enabled = true;
+    service.getSsoConfig().subscribe((cfg) => {
+      enabled = cfg.enabled;
+    });
+
+    const req = httpMock.expectOne((r) => r.url.endsWith('/api/Auth/sso/config'));
+    expect(req.request.method).toBe('GET');
+    req.flush({ enabled: false, providerName: 'Okta' });
+    expect(enabled).toBe(false);
+  });
 });

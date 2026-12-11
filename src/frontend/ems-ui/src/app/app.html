@@ -2,9 +2,18 @@
 @if (isAuthenticated()) {
   <div class="app-layout">
     <app-sidebar></app-sidebar>
-    <main class="main-content">
-      <router-outlet></router-outlet>
-    </main>
+    <div class="workspace-shell">
+      <header class="workspace-topbar">
+        <div class="org-pill" data-testid="workspace-org-badge">{{ organizationLabel() }}</div>
+        <div class="topbar-actions">
+          <span class="user-chip">{{ userName() }} &middot; {{ userRole() }}</span>
+          <app-notification-bell></app-notification-bell>
+        </div>
+      </header>
+      <main class="main-content">
+        <router-outlet></router-outlet>
+      </main>
+    </div>
   </div>
 } @else {
   <main class="login-layout">

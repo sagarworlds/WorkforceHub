@@ -2,9 +2,10 @@ using System;
 
 namespace EMS.Domain.Entities
 {
-    public class RefreshToken
+    public class RefreshToken : ITenantScoped
     {
         public Guid Id { get; set; }
+        public Guid OrganizationId { get; set; }
         public Guid UserId { get; set; }
         public string TokenHash { get; set; } = string.Empty;
         public DateTime ExpiresAt { get; set; }

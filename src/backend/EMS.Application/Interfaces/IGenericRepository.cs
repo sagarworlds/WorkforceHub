@@ -11,6 +11,7 @@ namespace EMS.Application.Interfaces
         Task<IEnumerable<T>> GetAllAsync();
         Task<IEnumerable<T>> FindAsync(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate);
         Task<List<T>> QueryAsync(Func<IQueryable<T>, IQueryable<T>> transform);
+        Task<List<T>> QueryUnscopedAsync(Func<IQueryable<T>, IQueryable<T>> transform, bool asNoTracking = false);
         Task<(List<T> Items, int TotalCount)> GetPagedAsync(
             int page,
             int pageSize,

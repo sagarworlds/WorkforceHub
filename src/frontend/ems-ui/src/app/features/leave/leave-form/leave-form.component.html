@@ -67,6 +67,17 @@
         <div *ngIf="isFieldInvalid('endDate')" class="error-msg">Select an end date.</div>
       </div>
 
+      <div class="form-field full-width" *ngIf="workingDaysPreview !== null">
+        <div
+          data-testid="working-days-preview"
+          [style.color]="workingDaysPreview === 0 ? '#b91c1c' : 'var(--secondary)'"
+          style="font-size: 0.85rem; font-weight: 500;"
+        >
+          Billable Working Days: <strong>{{ workingDaysPreview }} day(s)</strong>
+          (weekends &amp; company holidays excluded)
+        </div>
+      </div>
+
       <!-- Reason -->
       <div class="form-field full-width">
         <label for="reason">Reason for Leave *</label>

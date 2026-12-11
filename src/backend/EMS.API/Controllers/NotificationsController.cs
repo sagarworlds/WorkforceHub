@@ -38,7 +38,11 @@ namespace EMS.API.Controllers
 
             var self = await _employeeService.GetByUserIdAsync(_currentUser.UserId.Value);
             var role = _currentUser.Role ?? "Employee";
-            return Ok(_notifications.GetRecent(_currentUser.UserId.Value, role, self?.DepartmentId));
+            return Ok(_notifications.GetRecent(
+                _currentUser.UserId.Value,
+                role,
+                self?.DepartmentId,
+                organizationId: _currentUser.OrganizationId));
         }
 
         [HttpGet("stream")]
@@ -60,7 +64,11 @@ namespace EMS.API.Controllers
             await Response.WriteAsync("event: connected\ndata: {}\n\n", cancellationToken);
             await Response.Body.FlushAsync(cancellationToken);
 
-            using var subscription = _notifications.Subscribe(_currentUser.UserId.Value, role, self?.DepartmentId);
+            using var subscription = _notifications.Subscribe(
+                _currentUser.UserId.Value,
+                role,
+                self?.DepartmentId,
+                _currentUser.OrganizationId);
 
             try
             {

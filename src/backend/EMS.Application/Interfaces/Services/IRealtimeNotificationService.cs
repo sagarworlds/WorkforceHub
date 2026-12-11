@@ -12,15 +12,17 @@ namespace EMS.Application.Interfaces.Services
             NotificationEventDto notification,
             Guid? targetUserId = null,
             Guid? targetDepartmentId = null,
-            bool notifyManagersAndAdmins = false);
+            bool notifyManagersAndAdmins = false,
+            Guid? organizationId = null);
 
         IReadOnlyList<NotificationEventDto> GetRecent(
             Guid userId,
             string role,
             Guid? departmentId,
-            int limit = 15);
+            int limit = 15,
+            Guid? organizationId = null);
 
-        NotificationSubscription Subscribe(Guid userId, string role, Guid? departmentId);
+        NotificationSubscription Subscribe(Guid userId, string role, Guid? departmentId, Guid? organizationId = null);
     }
 
     public sealed class NotificationSubscription : IDisposable

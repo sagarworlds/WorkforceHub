@@ -11,6 +11,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/auth/register/register.component').then(m => m.RegisterComponent)
   },
   {
+    path: 'register-organization',
+    loadComponent: () => import('./features/auth/register-organization/register-organization.component').then(m => m.RegisterOrganizationComponent)
+  },
+  {
     path: 'forgot-password',
     loadComponent: () => import('./features/auth/forgot-password/forgot-password.component').then(m => m.ForgotPasswordComponent)
   },
@@ -96,6 +100,11 @@ export const routes: Routes = [
   {
     path: 'leave-calendar',
     loadComponent: () => import('./features/leave/leave-calendar/leave-calendar.component').then(m => m.LeaveCalendarComponent),
+    canActivate: [authGuard]
+  },
+  {
+    path: 'holidays',
+    loadComponent: () => import('./features/holidays/holidays.component').then(m => m.HolidaysComponent),
     canActivate: [authGuard]
   },
   {

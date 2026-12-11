@@ -33,6 +33,7 @@ export class RegisterComponent implements OnInit {
       fullName: ['', [Validators.required, Validators.maxLength(150)]],
       username: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(100), Validators.pattern(/^[a-zA-Z0-9._-]+$/)]],
       email: ['', [Validators.required, Validators.email, Validators.maxLength(255)]],
+      organizationSlug: ['', [Validators.maxLength(80), Validators.pattern(/^[a-z0-9-]*$/)]],
       inviteCode: ['', [Validators.maxLength(128)]],
       password: ['', [Validators.required, strongPasswordValidator()]],
       confirmPassword: ['', [Validators.required]]
@@ -55,8 +56,15 @@ export class RegisterComponent implements OnInit {
     this.errorMessage = '';
     this.successMessage = '';
 
-    const { fullName, username, email, inviteCode, password } = this.registerForm.value;
-    this.authService.register({ fullName, username, email, password, inviteCode: inviteCode?.trim() || undefined }).subscribe({
+    const { fullName, username, email, organizationSlug, inviteCode, password } = this.registerForm.value;
+    this.authService.register({
+      fullName,
+      username,
+      email,
+      password,
+      organizationSlug: organizationSlug?.trim().toLowerCase() || undefined,
+      inviteCode: inviteCode?.trim() || undefined
+    }).subscribe({
       next: () => {
         this.isLoading = false;
         this.successMessage = 'Account created successfully! Redirecting to login...';
