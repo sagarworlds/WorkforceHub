@@ -53,6 +53,7 @@ export class AuditLogListComponent implements OnInit {
     'CsvExported',
     'TwoFactorEnabled',
     'TwoFactorDisabled',
+    'TwoFactorRecoveryCodesRegenerated',
     'Logout'
   ];
 

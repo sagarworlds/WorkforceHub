@@ -438,17 +438,7 @@ namespace EMS.API.Controllers
             if (user == null)
                 return NotFound();
 
-            if (!user.TwoFactorEnabled || string.IsNullOrWhiteSpace(user.TotpSecret))
-                throw new BusinessRuleException("Two-factor authentication is not currently enabled.");
-
-            if (!_passwordHasher.VerifyPassword(dto.CurrentPassword, user.PasswordHash))
-                throw new BusinessRuleException("Current password is incorrect.");
-
-            var secret = _secretProtector.Unprotect(user.TotpSecret);
-            var validCode = TotpHelper.VerifyCode(secret, dto.Code) ||
-                TotpHelper.TryConsumeRecoveryCode(dto.Code, user.RecoveryCodesHashesJson, out _);
-            if (!validCode)
-                throw new BusinessRuleException("Invalid authenticator or recovery code.");
+            VerifyPasswordAndTwoFactorOrThrow(user, dto.CurrentPassword, dto.Code);
 
             ClearTwoFactorState(user);
             _userRepository.Update(user);
@@ -461,6 +451,53 @@ namespace EMS.API.Controllers
                 user.Id.ToString());
 
             return Ok(new { message = "Two-factor authentication has been disabled." });
+        }
+
+        [Authorize]
+        [EnableRateLimiting("auth")]
+        [HttpPost("2fa/recovery-codes/regenerate")]
+        public async Task<ActionResult<object>> RegenerateRecoveryCodes([FromBody] DisableTwoFactorDto dto)
+        {
+            if (!_currentUser.UserId.HasValue)
+                return Unauthorized();
+
+            var user = await _userRepository.GetByIdAsync(_currentUser.UserId.Value);
+            if (user == null)
+                return NotFound();
+
+            VerifyPasswordAndTwoFactorOrThrow(user, dto.CurrentPassword, dto.Code);
+
+            var (plainCodes, hashedJson) = TotpHelper.GenerateRecoveryCodes();
+            user.RecoveryCodesHashesJson = hashedJson;
+            _userRepository.Update(user);
+            await _userRepository.SaveChangesAsync();
+
+            await _securityAuditLogger.LogAsync(
+                "Authentication",
+                "TwoFactorRecoveryCodesRegenerated",
+                user.Id,
+                user.Id.ToString());
+
+            return Ok(new
+            {
+                message = "Backup recovery codes regenerated.",
+                recoveryCodes = plainCodes
+            });
+        }
+
+        private void VerifyPasswordAndTwoFactorOrThrow(ApplicationUser user, string currentPassword, string code)
+        {
+            if (!user.TwoFactorEnabled || string.IsNullOrWhiteSpace(user.TotpSecret))
+                throw new BusinessRuleException("Two-factor authentication is not currently enabled.");
+
+            if (!_passwordHasher.VerifyPassword(currentPassword, user.PasswordHash))
+                throw new BusinessRuleException("Current password is incorrect.");
+
+            var secret = _secretProtector.Unprotect(user.TotpSecret);
+            var validCode = TotpHelper.VerifyCode(secret, code) ||
+                TotpHelper.TryConsumeRecoveryCode(code, user.RecoveryCodesHashesJson, out _);
+            if (!validCode)
+                throw new BusinessRuleException("Invalid authenticator or recovery code.");
         }
 
         [AllowAnonymous]

@@ -154,6 +154,14 @@ export class AuthService {
     );
   }
 
+  regenerateRecoveryCodes(currentPassword: string, code: string): Observable<{ message: string; recoveryCodes: string[] }> {
+    return this.http.post<{ message: string; recoveryCodes: string[] }>(
+      `${environment.apiUrl}/api/Auth/2fa/recovery-codes/regenerate`,
+      { currentPassword, code },
+      { withCredentials: true }
+    );
+  }
+
   refreshSession(): Observable<boolean> {
     if (this.refreshInFlight$) {
       return this.refreshInFlight$;

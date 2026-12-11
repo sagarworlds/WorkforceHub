@@ -155,6 +155,14 @@ test.describe('WorkforceHub E2E', () => {
     await page.click('button:has-text("Approve")');
     await expect(page.locator('table')).toHaveCount(0);
 
+    await page.click('button:has-text("All Requests")');
+    await expect(page.locator('table')).toContainText('E2E Worker');
+    const [icsDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('button:has-text("Export .ics")')
+    ]);
+    expect(icsDownload.suggestedFilename()).toMatch(/\.ics$/);
+
     await page.click('a[routerLink="/audit-logs"]');
     await page.selectOption('select[aria-label="Filter by entity table"]', 'LeaveRequest');
     await page.selectOption('select[aria-label="Filter by action"]', 'Modified');
@@ -235,11 +243,17 @@ test.describe('WorkforceHub E2E', () => {
 
     await page.click('a[routerLink="/change-password"]');
     await page.click('button:has-text("Set Up Two-Factor Auth")');
+    await expect(page.locator('svg[data-testid="totp-qr"] path')).toHaveAttribute('d', /^M/);
     const secret = (await page.locator('[data-testid="totp-secret"]').innerText()).trim();
     expect(secret.length).toBeGreaterThanOrEqual(32);
 
     await page.fill('#enableTotpCode', generateTotp(secret));
     await page.click('button:has-text("Verify & Enable 2FA")');
+    await expect(page.locator('text=Save Your Backup Recovery Codes')).toBeVisible();
+
+    await page.fill('#disablePassword', 'RotatedSecPass#2026');
+    await page.fill('#disableCode', generateTotp(secret));
+    await page.click('button:has-text("Regenerate Recovery Codes")');
     await expect(page.locator('text=Save Your Backup Recovery Codes')).toBeVisible();
 
     // 5. Log out & complete 2-step TOTP login

@@ -34,7 +34,8 @@ This document tracks implementation status across WorkforceHub (EMS).
   - [x] Playwright End-to-End browser tests (`e2e/workforcehub.spec.ts`) and GitHub Actions CI pipeline (`.github/workflows/ci.yml`).
   - [x] Server-side SQL pagination & filtering across Employees, Leave Requests, Attendance, User Accounts, and Audit Logs.
   - [x] Short-lived access JWTs with rotating SHA-256 refresh tokens (reuse detection + silent client refresh), configurable SMTP forgot/reset-password + invite emails, forced password-change guard, Admin lockout/unlock UX, and multi-stage non-root Docker + Nginx deployment.
-  - [x] RFC 6238 MFA / TOTP two-factor authentication (AES-256-GCM encrypted secrets, 8 single-use recovery codes, Admin `Reset 2FA`) and optional PostgreSQL provider profile (`Database:Provider=PostgreSQL` + Docker `postgres` profile).
+  - [x] RFC 6238 MFA / TOTP two-factor authentication (AES-256-GCM encrypted secrets, local SVG QR setup, 8 single-use recovery codes + regeneration, Admin `Reset 2FA`) and optional PostgreSQL provider profile (`Database:Provider=PostgreSQL`, Docker `postgres` profile, and CI `postgres:17-alpine` verification).
+  - [x] Leave approval/rejection email notifications, RFC 5545 `.ics` calendar export for approved leave, and `/health`, `/health/live`, `/health/ready` readiness probes.
 
 ## Future Enhancements
-- [ ] Email/SMS push notifications or calendar `.ics` export for approved leave requests.
+- [ ] Real-time WebSocket/SSE dashboard alerts and multi-tenant organization support.

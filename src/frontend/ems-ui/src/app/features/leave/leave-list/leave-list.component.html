@@ -154,7 +154,20 @@
               </div>
 
               <ng-template #processedLabel>
-                <span style="color: var(--text-muted); font-size: 0.85rem;">Processed</span>
+                <div class="action-buttons" *ngIf="rec.status === 'Approved'; else rejectedLabel">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-xs"
+                    (click)="downloadIcs(rec)"
+                    [disabled]="isActionLoading"
+                    style="padding: 0.35rem 0.75rem; font-size: 0.8rem;"
+                  >
+                    Export .ics
+                  </button>
+                </div>
+                <ng-template #rejectedLabel>
+                  <span style="color: var(--text-muted); font-size: 0.85rem;">Processed</span>
+                </ng-template>
               </ng-template>
             </td>
           </tr>

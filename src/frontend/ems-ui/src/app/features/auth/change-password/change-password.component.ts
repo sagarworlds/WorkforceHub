@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { AbstractControl, FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { catchError, of } from 'rxjs';
+import { encode } from 'uqr';
 import { UserService } from '../../users/user.service';
 import { AuthService, TwoFactorSetupResponse } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -31,6 +32,8 @@ export class ChangePasswordComponent implements OnInit {
   twoFactorEnabled = false;
   remainingRecoveryCodes = 0;
   mfaSetup: TwoFactorSetupResponse | null = null;
+  qrSize = 0;
+  qrPath = '';
   enableCode = '';
   recoveryCodes: string[] = [];
   disablePassword = '';
@@ -101,6 +104,9 @@ export class ChangePasswordComponent implements OnInit {
       next: (setup) => {
         this.isMfaBusy = false;
         this.mfaSetup = setup;
+        const qr = this.buildQrSvgPath(setup.otpAuthUri);
+        this.qrSize = qr.size;
+        this.qrPath = qr.path;
         this.enableCode = '';
       },
       error: (err) => {
@@ -119,6 +125,8 @@ export class ChangePasswordComponent implements OnInit {
         this.isMfaBusy = false;
         this.twoFactorEnabled = true;
         this.mfaSetup = null;
+        this.qrPath = '';
+        this.qrSize = 0;
         this.enableCode = '';
         this.recoveryCodes = res.recoveryCodes;
         this.remainingRecoveryCodes = res.recoveryCodes.length;
@@ -150,6 +158,39 @@ export class ChangePasswordComponent implements OnInit {
         this.mfaError = err?.error?.detail || 'Unable to disable two-factor authentication.';
       }
     });
+  }
+
+  confirmRegenerateRecoveryCodes(): void {
+    if (this.isMfaBusy || !this.disablePassword || !this.disableCode.trim()) return;
+    this.isMfaBusy = true;
+    this.mfaError = '';
+    this.authService.regenerateRecoveryCodes(this.disablePassword, this.disableCode.trim()).subscribe({
+      next: (res) => {
+        this.isMfaBusy = false;
+        this.recoveryCodes = res.recoveryCodes;
+        this.remainingRecoveryCodes = res.recoveryCodes.length;
+        this.disablePassword = '';
+        this.disableCode = '';
+        this.toastService.showSuccess('New backup recovery codes generated. Previous codes are now invalid.');
+      },
+      error: (err) => {
+        this.isMfaBusy = false;
+        this.mfaError = err?.error?.detail || 'Unable to regenerate backup recovery codes.';
+      }
+    });
+  }
+
+  private buildQrSvgPath(uri: string): { size: number; path: string } {
+    const qr = encode(uri, { ecc: 'M', border: 2 });
+    const parts: string[] = [];
+    for (let y = 0; y < qr.size; y++) {
+      for (let x = 0; x < qr.size; x++) {
+        if (qr.data[y][x]) {
+          parts.push(`M${x} ${y}h1v1h-1z`);
+        }
+      }
+    }
+    return { size: qr.size, path: parts.join('') };
   }
 
   isFieldInvalid(fieldName: string): boolean {

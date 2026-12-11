@@ -225,6 +225,18 @@ export class LeaveListComponent implements OnInit {
     });
   }
 
+  downloadIcs(rec: LeaveRequest): void {
+    this.leaveService.exportIcs(rec.id).subscribe({
+      next: (blob) => {
+        triggerBlobDownload(blob, `leave-${rec.startDate.slice(0, 10)}.ics`);
+        this.toastService.showSuccess('Calendar event (.ics) downloaded.');
+      },
+      error: (err) => {
+        this.toastService.showError(err?.error?.detail || 'Failed to download calendar event.');
+      }
+    });
+  }
+
   approveLeave(id: string): void {
     this.updateStatus(id, 'Approved');
   }

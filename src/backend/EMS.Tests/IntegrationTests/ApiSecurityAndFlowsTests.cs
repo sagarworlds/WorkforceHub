@@ -1035,6 +1035,45 @@ namespace EMS.Tests.IntegrationTests
             Assert.True(statusResp!.Enabled);
             Assert.Equal(7, statusResp.RemainingRecoveryCodes);
 
+            // Regenerate backup recovery codes -> invalidates previous codes, issues 8 new ones
+            var regenResp = await client.PostAsJsonAsync("/api/Auth/2fa/recovery-codes/regenerate", new DisableTwoFactorDto
+            {
+                CurrentPassword = "MfaStrongPass#2026",
+                Code = TotpHelper.ComputeCode(setup.Secret, DateTimeOffset.UtcNow)
+            });
+            regenResp.EnsureSuccessStatusCode();
+            using var regenDoc = JsonDocument.Parse(await regenResp.Content.ReadAsStringAsync());
+            var newCodes = new List<string>();
+            foreach (var elem in regenDoc.RootElement.GetProperty("recoveryCodes").EnumerateArray())
+            {
+                newCodes.Add(elem.GetString()!);
+            }
+            Assert.Equal(8, newCodes.Count);
+            Assert.DoesNotContain(recoveryCodes[1], newCodes);
+
+            client.DefaultRequestHeaders.Authorization = null;
+            var staleChallengeResp = await client.PostAsJsonAsync("/api/Auth/login", new LoginDto
+            {
+                Username = "mfauser",
+                Password = "MfaStrongPass#2026"
+            });
+            var staleChallenge = await staleChallengeResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+            var staleCodeTry = await client.PostAsJsonAsync("/api/Auth/verify-2fa", new VerifyTwoFactorDto
+            {
+                ChallengeToken = staleChallenge!.TwoFactorChallengeToken!,
+                Code = recoveryCodes[1],
+                IsRecoveryCode = true
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, staleCodeTry.StatusCode);
+
+            var freshRecoveryTry = await client.PostAsJsonAsync("/api/Auth/verify-2fa", new VerifyTwoFactorDto
+            {
+                ChallengeToken = staleChallenge.TwoFactorChallengeToken!,
+                Code = newCodes[0],
+                IsRecoveryCode = true
+            });
+            freshRecoveryTry.EnsureSuccessStatusCode();
+
             // 6. Admin can reset 2FA for locked-out MFA users
             var adminToken = await LoginAsync("admin", "Admin123!", client);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
@@ -1051,6 +1090,122 @@ namespace EMS.Tests.IntegrationTests
             var postResetAuth = await postResetLogin.Content.ReadFromJsonAsync<AuthResponseDto>();
             Assert.False(postResetAuth!.RequiresTwoFactor);
             Assert.False(string.IsNullOrWhiteSpace(postResetAuth.Token));
+        }
+
+        [Fact]
+        public async Task LeaveDecision_EmailNotification_AndApprovedIcsExport_EnforceStatusAndOwnership()
+        {
+            var sentEmails = new List<(string To, string Subject, string Body)>();
+            using var emailFactory = _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services =>
+                {
+                    services.AddSingleton<EMS.Application.Interfaces.Services.IEmailSender>(
+                        new RecordingEmailSender(sentEmails));
+                });
+            });
+            using var client = emailFactory.CreateClient();
+
+            var adminToken = await LoginAsync("admin", "Admin123!", client);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+            var deptResp = await client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto { Name = "CalendarDept" });
+            deptResp.EnsureSuccessStatusCode();
+            var dept = await deptResp.Content.ReadFromJsonAsync<DepartmentDto>();
+
+            var desigResp = await client.PostAsJsonAsync("/api/Designations", new CreateDesignationDto { Name = "CalendarDesig" });
+            desigResp.EnsureSuccessStatusCode();
+            var desig = await desigResp.Content.ReadFromJsonAsync<DesignationDto>();
+
+            var emp1Resp = await client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Cal",
+                LastName = "Owner",
+                Email = "user1@ems.com",
+                Phone = "555-2211",
+                DateOfBirth = new DateTime(1993, 3, 3),
+                Gender = "Male",
+                DateOfJoining = new DateTime(2024, 1, 1),
+                DepartmentId = dept!.Id,
+                DesignationId = desig!.Id,
+                Salary = 6000
+            });
+            emp1Resp.EnsureSuccessStatusCode();
+            var emp1 = await emp1Resp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            var emp2Resp = await client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Other",
+                LastName = "Viewer",
+                Email = "user2@ems.com",
+                Phone = "555-2212",
+                DateOfBirth = new DateTime(1994, 4, 4),
+                Gender = "Female",
+                DateOfJoining = new DateTime(2024, 2, 1),
+                DepartmentId = dept.Id,
+                DesignationId = desig.Id,
+                Salary = 6100
+            });
+            emp2Resp.EnsureSuccessStatusCode();
+
+            var user1Token = await LoginAsync("user1", "User123!", client);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", user1Token);
+
+            var applyResp = await client.PostAsJsonAsync("/api/LeaveRequests", new CreateLeaveRequestDto
+            {
+                EmployeeId = emp1!.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(2027, 9, 14),
+                EndDate = new DateTime(2027, 9, 15),
+                TotalDays = 2,
+                Reason = "Autumn break"
+            });
+            applyResp.EnsureSuccessStatusCode();
+            var leave = await applyResp.Content.ReadFromJsonAsync<LeaveRequestDto>();
+
+            // Pending leave cannot be exported as .ics
+            var pendingIcsResp = await client.GetAsync($"/api/LeaveRequests/{leave!.Id}/ics");
+            Assert.Equal(HttpStatusCode.BadRequest, pendingIcsResp.StatusCode);
+
+            // Admin approves leave -> triggers notification email
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+            var approveResp = await client.PutAsJsonAsync($"/api/LeaveRequests/{leave.Id}/status", new UpdateLeaveStatusDto { Status = "Approved" });
+            Assert.Equal(HttpStatusCode.NoContent, approveResp.StatusCode);
+
+            Assert.Single(sentEmails);
+            Assert.Equal("user1@ems.com", sentEmails[0].To);
+            Assert.Contains("Approved", sentEmails[0].Subject);
+
+            // Owner downloads .ics; another employee is forbidden
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", user1Token);
+            var ownerIcsResp = await client.GetAsync($"/api/LeaveRequests/{leave.Id}/ics");
+            ownerIcsResp.EnsureSuccessStatusCode();
+            Assert.Contains("text/calendar", ownerIcsResp.Content.Headers.ContentType?.ToString());
+            var icsBody = await ownerIcsResp.Content.ReadAsStringAsync();
+            Assert.Contains("BEGIN:VCALENDAR", icsBody);
+            Assert.Contains("DTSTART;VALUE=DATE:20270914", icsBody);
+            Assert.Contains("DTEND;VALUE=DATE:20270916", icsBody);
+
+            var user2Token = await LoginAsync("user2", "User123!", client);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", user2Token);
+            var otherIcsResp = await client.GetAsync($"/api/LeaveRequests/{leave.Id}/ics");
+            Assert.Equal(HttpStatusCode.Forbidden, otherIcsResp.StatusCode);
+        }
+
+        [Fact]
+        public async Task HealthEndpoints_ReportLiveAndDatabaseReadiness()
+        {
+            var liveResp = await _client.GetAsync("/health/live");
+            liveResp.EnsureSuccessStatusCode();
+            var liveJson = await liveResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Healthy", liveJson.GetProperty("status").GetString());
+
+            var readyResp = await _client.GetAsync("/health/ready");
+            readyResp.EnsureSuccessStatusCode();
+            var readyJson = await readyResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Healthy", readyJson.GetProperty("status").GetString());
+            Assert.Equal("database", readyJson.GetProperty("checks")[0].GetProperty("name").GetString());
+            Assert.Equal("Healthy", readyJson.GetProperty("checks")[0].GetProperty("status").GetString());
         }
 
         private sealed class RecordingEmailSender : EMS.Application.Interfaces.Services.IEmailSender

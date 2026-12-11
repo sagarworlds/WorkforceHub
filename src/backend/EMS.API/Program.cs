@@ -3,6 +3,8 @@ using System.Linq;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.RateLimiting;
 using EMS.API.Filters;
 using EMS.API.Middleware;
@@ -16,10 +18,12 @@ using EMS.Infrastructure.Security;
 using EMS.Infrastructure.Services;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
 
@@ -207,6 +211,8 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 builder.Services.AddProblemDetails();
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseReadinessHealthCheck>("database", tags: new[] { "ready" });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -263,9 +269,60 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<CsrfProtectionMiddleware>();
 app.UseAuthorization();
-app.MapGet("/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
+app.MapHealthChecks("/health", CreateHealthCheckOptions(_ => false)).AllowAnonymous();
+app.MapHealthChecks("/health/live", CreateHealthCheckOptions(_ => false)).AllowAnonymous();
+app.MapHealthChecks("/health/ready", CreateHealthCheckOptions(r => r.Tags.Contains("ready"))).AllowAnonymous();
 app.MapControllers();
 
 app.Run();
 
+static HealthCheckOptions CreateHealthCheckOptions(Func<HealthCheckRegistration, bool> predicate) =>
+    new()
+    {
+        Predicate = predicate,
+        ResponseWriter = async (context, report) =>
+        {
+            context.Response.ContentType = "application/json";
+            var payload = new
+            {
+                status = report.Status.ToString(),
+                checks = report.Entries.Select(e => new
+                {
+                    name = e.Key,
+                    status = e.Value.Status.ToString()
+                })
+            };
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload));
+        }
+    };
+
 public partial class Program { }
+
+file sealed class DatabaseReadinessHealthCheck : IHealthCheck
+{
+    private readonly IServiceScopeFactory _scopeFactory;
+
+    public DatabaseReadinessHealthCheck(IServiceScopeFactory scopeFactory)
+    {
+        _scopeFactory = scopeFactory;
+    }
+
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var canConnect = await db.Database.CanConnectAsync(cancellationToken);
+            return canConnect
+                ? HealthCheckResult.Healthy("Database connection verified.")
+                : HealthCheckResult.Unhealthy("Database unreachable.");
+        }
+        catch
+        {
+            return HealthCheckResult.Unhealthy("Database readiness check failed.");
+        }
+    }
+}

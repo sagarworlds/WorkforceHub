@@ -100,6 +100,12 @@ export class LeaveService {
     });
   }
 
+  exportIcs(id: string): Observable<Blob> {
+    return this.http.get(`${environment.apiUrl}/${this.endpoint}/${id}/ics`, {
+      responseType: 'blob'
+    });
+  }
+
   applyLeave(leave: CreateLeaveRequest): Observable<LeaveRequest> {
     return this.api.post<LeaveRequest>(this.endpoint, leave);
   }

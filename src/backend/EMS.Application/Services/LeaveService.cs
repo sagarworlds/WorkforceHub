@@ -25,13 +25,16 @@ namespace EMS.Application.Services
 
         private readonly IGenericRepository<LeaveRequest> _repository;
         private readonly IGenericRepository<Employee> _employeeRepository;
+        private readonly IEmailSender? _emailSender;
 
         public LeaveService(
             IGenericRepository<LeaveRequest> repository,
-            IGenericRepository<Employee> employeeRepository)
+            IGenericRepository<Employee> employeeRepository,
+            IEmailSender? emailSender = null)
         {
             _repository = repository;
             _employeeRepository = employeeRepository;
+            _emailSender = emailSender;
         }
 
         public async Task<IEnumerable<LeaveRequestDto>> GetAllAsync()
@@ -244,6 +247,26 @@ namespace EMS.Application.Services
             leave.UpdatedDate = DateTime.UtcNow;
             _repository.Update(leave);
             await _repository.SaveChangesAsync();
+
+            if (_emailSender != null)
+            {
+                var employee = await _employeeRepository.GetByIdAsync(leave.EmployeeId);
+                if (employee != null && !string.IsNullOrWhiteSpace(employee.Email))
+                {
+                    try
+                    {
+                        await _emailSender.SendAsync(
+                            employee.Email,
+                            $"WorkforceHub Leave Request {status}",
+                            $"Hello {employee.FirstName},\n\nYour {leave.LeaveType} leave request ({leave.StartDate:yyyy-MM-dd} to {leave.EndDate:yyyy-MM-dd}, {leave.TotalDays:0.##} day(s)) has been {status.ToLowerInvariant()}.\n\nReason: {leave.Reason}");
+                    }
+                    catch
+                    {
+                        // Do not fail persisted leave decision when outbound SMTP delivery is unavailable.
+                    }
+                }
+            }
+
             return true;
         }
 

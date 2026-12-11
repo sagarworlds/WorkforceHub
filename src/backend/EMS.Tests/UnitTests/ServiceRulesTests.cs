@@ -429,6 +429,48 @@ namespace EMS.Tests.UnitTests
             Assert.Equal("emp-2", payloadFiltered.Items[0].RecordId);
         }
 
+        [Fact]
+        public void NpgsqlModel_BuildsWithoutProviderConflicts()
+        {
+            var opts = new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseNpgsql("Host=localhost;Database=ems_model_check;Username=ems;Password=test")
+                .Options;
+
+            using var pgContext = new ApplicationDbContext(opts);
+            var entityNames = pgContext.Model.GetEntityTypes().Select(e => e.ClrType.Name).ToList();
+
+            Assert.Contains(nameof(ApplicationUser), entityNames);
+            Assert.Contains(nameof(RefreshToken), entityNames);
+            Assert.Contains(nameof(AuditLog), entityNames);
+            Assert.Contains(nameof(Employee), entityNames);
+        }
+
+        [Fact]
+        public void CalendarExportHelper_BuildsEscapedAllDayRfc5545Event()
+        {
+            var dto = new LeaveRequestDto
+            {
+                Id = Guid.Parse("11111111-2222-3333-4444-555555555555"),
+                EmployeeName = "Jane, Doe; Lead",
+                LeaveType = "Casual",
+                StartDate = new DateTime(2027, 5, 10),
+                EndDate = new DateTime(2027, 5, 11),
+                TotalDays = 2m,
+                Reason = "Family trip\nNotes; check-in",
+                Status = "Approved"
+            };
+
+            var bytes = CalendarExportHelper.BuildLeaveEventIcs(dto);
+            var ics = System.Text.Encoding.UTF8.GetString(bytes);
+
+            Assert.Contains("BEGIN:VCALENDAR\r\n", ics);
+            Assert.Contains("DTSTART;VALUE=DATE:20270510\r\n", ics);
+            Assert.Contains("DTEND;VALUE=DATE:20270512\r\n", ics);
+            Assert.Contains("SUMMARY:Jane\\, Doe\\; Lead - Casual Leave\r\n", ics);
+            Assert.Contains("Reason: Family trip Notes\\; check-in\r\n", ics);
+            Assert.Contains("END:VCALENDAR\r\n", ics);
+        }
+
         private async Task<(Employee emp, Department dept)> SeedEmployeeAsync(string email)
         {
             var dept = new Department { Id = Guid.NewGuid(), Name = $"Dept-{Guid.NewGuid():N}", IsActive = true };

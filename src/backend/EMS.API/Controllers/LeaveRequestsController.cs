@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using EMS.Application.DTOs;
+using EMS.Application.Exceptions;
 using EMS.Application.Helpers;
 using EMS.Application.Interfaces;
 using EMS.Application.Interfaces.Services;
@@ -165,6 +166,22 @@ namespace EMS.API.Controllers
                 new { recordCount = leaves.Count(), status });
 
             return File(csvBytes, "text/csv", $"leave-requests-{DateTime.UtcNow:yyyyMMdd}.csv");
+        }
+
+        [HttpGet("{id:guid}/ics")]
+        public async Task<IActionResult> ExportIcs(Guid id)
+        {
+            var leave = await _leaveService.GetByIdAsync(id);
+            if (leave == null) return NotFound();
+
+            if (!await CanAccessEmployeeAsync(_employeeService, leave.EmployeeId))
+                return Forbid();
+
+            if (!string.Equals(leave.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+                throw new BusinessRuleException("Calendar export (.ics) is available only for approved leave requests.");
+
+            var icsBytes = CalendarExportHelper.BuildLeaveEventIcs(leave);
+            return File(icsBytes, "text/calendar; charset=utf-8", $"leave-{leave.StartDate:yyyyMMdd}-{leave.EndDate:yyyyMMdd}.ics");
         }
 
         [HttpPost]

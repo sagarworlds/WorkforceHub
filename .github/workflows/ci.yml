@@ -41,6 +41,40 @@ jobs:
             exit 1
           fi
 
+  postgres-smoke:
+    name: PostgreSQL Integration Verification
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: ems_ci
+          POSTGRES_USER: ems
+          POSTGRES_PASSWORD: ems_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: 'true'
+      EMS_TEST_POSTGRES_CONNECTION: Host=localhost;Port=5432;Database=ems_ci;Username=ems;Password=ems_ci_password
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run PostgreSQL smoke tests
+        run: dotnet test EMS.slnx --filter PostgreSqlSmokeTests --verbosity normal
+
   frontend:
     name: Frontend Test, Build & Runtime Audit
     runs-on: ubuntu-latest
@@ -60,7 +94,13 @@ jobs:
           cache-dependency-path: src/frontend/ems-ui/package-lock.json
 
       - name: Install dependencies
-        run: rm -f package-lock.json && npm install --no-audit --no-fund
+        run: |
+          npm ci --no-audit --no-fund
+          ROLLUP_VER=$(node -p "require('./node_modules/rollup/package.json').version")
+          TARBALL=$(npm pack "@rollup/rollup-linux-x64-gnu@${ROLLUP_VER}" --silent)
+          mkdir -p node_modules/@rollup/rollup-linux-x64-gnu
+          tar -xzf "$TARBALL" --strip-components=1 -C node_modules/@rollup/rollup-linux-x64-gnu
+          rm -f "$TARBALL"
 
       - name: Run Vitest unit tests
         run: npm test -- --watch=false
@@ -100,7 +140,13 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: src/frontend/ems-ui
-        run: rm -f package-lock.json && npm install --no-audit --no-fund
+        run: |
+          npm ci --no-audit --no-fund
+          ROLLUP_VER=$(node -p "require('./node_modules/rollup/package.json').version")
+          TARBALL=$(npm pack "@rollup/rollup-linux-x64-gnu@${ROLLUP_VER}" --silent)
+          mkdir -p node_modules/@rollup/rollup-linux-x64-gnu
+          tar -xzf "$TARBALL" --strip-components=1 -C node_modules/@rollup/rollup-linux-x64-gnu
+          rm -f "$TARBALL"
 
       - name: Install Playwright Chromium
         working-directory: src/frontend/ems-ui

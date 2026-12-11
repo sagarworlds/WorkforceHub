@@ -24,7 +24,7 @@ Handles persistence, migrations, security primitives, and JWT generation:
 
 ### 4. API Layer (`EMS.API`)
 - **Controllers**: `AuthController`, `EmployeesController`, `DepartmentsController`, `DesignationsController`, `AttendanceController`, `LeaveRequestsController`, `DashboardController`, `AuditLogsController`
-- **Cross-Cutting**: `ValidationFilter`, `ExceptionHandlingMiddleware` (`ProblemDetails`), `SecurityHeadersMiddleware`, `CsrfProtectionMiddleware`, `CurrentUserService`, Serilog, CORS (`AllowedFrontend`), rate limiting (`auth`), HSTS, JWT auth (`HttpOnly` cookie + `Bearer` fallback) with `OnTokenValidated` revocation check, and Development Swagger
+- **Cross-Cutting**: `ValidationFilter`, `ExceptionHandlingMiddleware` (`ProblemDetails`), `SecurityHeadersMiddleware`, `CsrfProtectionMiddleware`, `CurrentUserService`, Serilog, CORS (`AllowedFrontend`), rate limiting (`auth`), HSTS, `/health` + `/health/live` + `/health/ready` checks (`DatabaseReadinessHealthCheck`), JWT auth (`HttpOnly` cookie + `Bearer` fallback) with `OnTokenValidated` revocation check, and Development Swagger
 
 ## Authentication & Authorization Flow
 1. User logs in via `POST /api/Auth/login` (`?useCookie=true` for SPA) or registers via `POST /api/Auth/register` (requiring an Admin-generated single-use `InviteCode` to link to an unlinked employee profile). If 2FA is enabled, `/login` returns a short-lived single-use challenge token completed at `POST /api/Auth/verify-2fa` via TOTP or backup recovery code.
