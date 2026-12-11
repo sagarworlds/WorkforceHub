@@ -1208,6 +1208,172 @@ namespace EMS.Tests.IntegrationTests
             Assert.Equal("Healthy", readyJson.GetProperty("checks")[0].GetProperty("status").GetString());
         }
 
+        [Fact]
+        public async Task ManagerRole_ScopedToDepartment_And_CalendarAndNotificationsWork()
+        {
+            var adminToken = await LoginAsync("admin", "Admin123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+            // Create two departments, a designation, and 3 employees (Manager A + Emp A in Dept A, Emp B in Dept B)
+            var deptAResp = await _client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto { Name = "Alpha Dept" });
+            deptAResp.EnsureSuccessStatusCode();
+            var deptA = await deptAResp.Content.ReadFromJsonAsync<DepartmentDto>();
+
+            var deptBResp = await _client.PostAsJsonAsync("/api/Departments", new CreateDepartmentDto { Name = "Beta Dept" });
+            deptBResp.EnsureSuccessStatusCode();
+            var deptB = await deptBResp.Content.ReadFromJsonAsync<DepartmentDto>();
+
+            var desigResp = await _client.PostAsJsonAsync("/api/Designations", new CreateDesignationDto { Name = "Team Lead" });
+            desigResp.EnsureSuccessStatusCode();
+            var desig = await desigResp.Content.ReadFromJsonAsync<DesignationDto>();
+
+            var mgrEmpResp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Maya",
+                LastName = "Manager",
+                Email = "mgra@ems.com",
+                Phone = "555-3001",
+                DateOfBirth = new DateTime(1990, 1, 10),
+                Gender = "Female",
+                DateOfJoining = new DateTime(2022, 1, 1),
+                DepartmentId = deptA!.Id,
+                DesignationId = desig!.Id,
+                Salary = 9500
+            });
+            mgrEmpResp.EnsureSuccessStatusCode();
+            var mgrEmp = await mgrEmpResp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            var empAResp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Alice",
+                LastName = "DeptA",
+                Email = "user1@ems.com",
+                Phone = "555-3002",
+                DateOfBirth = new DateTime(1993, 2, 10),
+                Gender = "Female",
+                DateOfJoining = new DateTime(2023, 1, 1),
+                DepartmentId = deptA.Id,
+                DesignationId = desig.Id,
+                Salary = 7000
+            });
+            empAResp.EnsureSuccessStatusCode();
+            var empA = await empAResp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            var empBResp = await _client.PostAsJsonAsync("/api/Employees", new CreateEmployeeDto
+            {
+                FirstName = "Bob",
+                LastName = "DeptB",
+                Email = "user2@ems.com",
+                Phone = "555-3003",
+                DateOfBirth = new DateTime(1993, 3, 10),
+                Gender = "Male",
+                DateOfJoining = new DateTime(2023, 2, 1),
+                DepartmentId = deptB!.Id,
+                DesignationId = desig.Id,
+                Salary = 7100
+            });
+            empBResp.EnsureSuccessStatusCode();
+            var empB = await empBResp.Content.ReadFromJsonAsync<EmployeeDto>();
+
+            // Provision user as Employee, then promote via PUT /api/Auth/users/{id}/role -> Manager
+            var createMgrResp = await _client.PostAsJsonAsync("/api/Auth/users", new AdminCreateUserDto
+            {
+                Username = "mgra",
+                Email = "mgra@ems.com",
+                Password = "MgrStrongPass#2026",
+                FullName = "Maya Manager",
+                RoleName = "Employee"
+            });
+            createMgrResp.EnsureSuccessStatusCode();
+            using var createMgrDoc = JsonDocument.Parse(await createMgrResp.Content.ReadAsStringAsync());
+            var mgrUserId = createMgrDoc.RootElement.GetProperty("userId").GetGuid();
+
+            var promoteResp = await _client.PutAsJsonAsync($"/api/Auth/users/{mgrUserId}/role", new UpdateUserRoleDto
+            {
+                RoleName = "Manager"
+            });
+            Assert.Equal(HttpStatusCode.NoContent, promoteResp.StatusCode);
+
+            // Employee A and Employee B submit leave requests
+            var user1Token = await LoginAsync("user1", "User123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", user1Token);
+            var leaveAResp = await _client.PostAsJsonAsync("/api/LeaveRequests", new CreateLeaveRequestDto
+            {
+                EmployeeId = empA!.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(2027, 10, 5),
+                EndDate = new DateTime(2027, 10, 6),
+                TotalDays = 2,
+                Reason = "Dept A break"
+            });
+            leaveAResp.EnsureSuccessStatusCode();
+            var leaveA = await leaveAResp.Content.ReadFromJsonAsync<LeaveRequestDto>();
+
+            var user2Token = await LoginAsync("user2", "User123!");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", user2Token);
+            var leaveBResp = await _client.PostAsJsonAsync("/api/LeaveRequests", new CreateLeaveRequestDto
+            {
+                EmployeeId = empB!.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(2027, 10, 12),
+                EndDate = new DateTime(2027, 10, 12),
+                TotalDays = 1,
+                Reason = "Dept B break"
+            });
+            leaveBResp.EnsureSuccessStatusCode();
+            var leaveB = await leaveBResp.Content.ReadFromJsonAsync<LeaveRequestDto>();
+
+            // Manager A logs in -> scoped to Dept A only
+            var mgrToken = await LoginAsync("mgra", "MgrStrongPass#2026");
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", mgrToken);
+
+            var mgrSummary = await _client.GetFromJsonAsync<DashboardSummaryDto>("/api/Dashboard/summary");
+            Assert.Equal(2, mgrSummary!.EmployeeCount);
+            Assert.Equal(1, mgrSummary.PendingLeavesCount);
+
+            var mgrEmps = await _client.GetFromJsonAsync<PagedResult<EmployeeDto>>("/api/Employees/paged?page=1&pageSize=10");
+            Assert.Equal(2, mgrEmps!.TotalCount);
+            Assert.DoesNotContain(mgrEmps.Items, e => e.Id == empB.Id);
+
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.GetAsync($"/api/Employees/{empB.Id}")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.GetAsync("/api/Auth/users")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.GetAsync("/api/AuditLogs/paged")).StatusCode);
+
+            // Manager A approves Dept A employee leave -> allowed; Dept B employee leave -> 403 Forbidden
+            Assert.Equal(HttpStatusCode.NoContent, (await _client.PutAsJsonAsync($"/api/LeaveRequests/{leaveA!.Id}/status", new UpdateLeaveStatusDto { Status = "Approved" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.PutAsJsonAsync($"/api/LeaveRequests/{leaveB!.Id}/status", new UpdateLeaveStatusDto { Status = "Approved" })).StatusCode);
+
+            // Manager A cannot approve own leave request (403 Forbidden)
+            var mgrSelfLeaveResp = await _client.PostAsJsonAsync("/api/LeaveRequests", new CreateLeaveRequestDto
+            {
+                EmployeeId = mgrEmp!.Id,
+                LeaveType = "Casual",
+                StartDate = new DateTime(2027, 10, 20),
+                EndDate = new DateTime(2027, 10, 20),
+                TotalDays = 1,
+                Reason = "Manager own leave"
+            });
+            mgrSelfLeaveResp.EnsureSuccessStatusCode();
+            var mgrSelfLeave = await mgrSelfLeaveResp.Content.ReadFromJsonAsync<LeaveRequestDto>();
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.PutAsJsonAsync($"/api/LeaveRequests/{mgrSelfLeave!.Id}/status", new UpdateLeaveStatusDto { Status = "Approved" })).StatusCode);
+
+            // Manager A recent notifications include Dept A request, exclude Dept B request
+            var mgrNotifs = await _client.GetFromJsonAsync<List<NotificationEventDto>>("/api/Notifications/recent");
+            Assert.NotNull(mgrNotifs);
+            Assert.Contains(mgrNotifs!, n => n.Type == "LeaveRequested" && n.Message.Contains("Alice DeptA"));
+            Assert.DoesNotContain(mgrNotifs!, n => n.Message.Contains("Bob DeptB"));
+
+            // Employee A sees LeaveDecision notification + approved Team Calendar item
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", user1Token);
+            var user1Notifs = await _client.GetFromJsonAsync<List<NotificationEventDto>>("/api/Notifications/recent");
+            Assert.Contains(user1Notifs!, n => n.Type == "LeaveDecision" && n.Title.Contains("Approved"));
+
+            var calendar = await _client.GetFromJsonAsync<List<TeamLeaveCalendarItemDto>>("/api/LeaveRequests/calendar?year=2027&month=10");
+            Assert.NotNull(calendar);
+            Assert.Single(calendar!);
+            Assert.Equal("Alice DeptA", calendar[0].EmployeeName);
+        }
+
         private sealed class RecordingEmailSender : EMS.Application.Interfaces.Services.IEmailSender
         {
             private readonly List<(string To, string Subject, string Body)> _messages;

@@ -27,7 +27,10 @@ namespace EMS.API.Controllers
             if (!_currentUser.UserId.HasValue)
                 return Unauthorized();
 
-            var summary = await _dashboardService.GetSummaryAsync(_currentUser.UserId.Value, _currentUser.IsAdmin);
+            var summary = await _dashboardService.GetSummaryAsync(
+                _currentUser.UserId.Value,
+                _currentUser.IsAdmin,
+                _currentUser.IsManager);
             return Ok(summary);
         }
     }

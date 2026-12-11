@@ -54,6 +54,7 @@ export class AuditLogListComponent implements OnInit {
     'TwoFactorEnabled',
     'TwoFactorDisabled',
     'TwoFactorRecoveryCodesRegenerated',
+    'UserRoleChanged',
     'Logout'
   ];
 

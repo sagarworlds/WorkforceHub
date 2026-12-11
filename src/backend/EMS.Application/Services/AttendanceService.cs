@@ -26,20 +26,25 @@ namespace EMS.Application.Services
             _employeeRepository = employeeRepository;
         }
 
-        public async Task<IEnumerable<AttendanceDto>> GetAllAsync()
+        public async Task<IEnumerable<AttendanceDto>> GetAllAsync(Guid? departmentId = null)
         {
-            var all = await _repository.GetAllAsync();
-            return all
-                .OrderByDescending(a => a.Date)
-                .Select(a => a.ToDto())
-                .ToList();
+            var all = await _repository.QueryAsync(q =>
+            {
+                if (departmentId.HasValue)
+                    q = q.Where(a => a.Employee.DepartmentId == departmentId.Value);
+
+                return q.OrderByDescending(a => a.Date);
+            });
+
+            return all.Select(a => a.ToDto()).ToList();
         }
 
         public async Task<PagedResult<AttendanceDto>> GetPagedAsync(
             int page,
             int pageSize,
             Guid? employeeId = null,
-            string? status = null)
+            string? status = null,
+            Guid? departmentId = null)
         {
             var statusFilter = string.IsNullOrWhiteSpace(status) ? null : status.Trim().ToLowerInvariant();
 
@@ -50,6 +55,9 @@ namespace EMS.Application.Services
                 {
                     if (employeeId.HasValue)
                         q = q.Where(a => a.EmployeeId == employeeId.Value);
+
+                    if (departmentId.HasValue)
+                        q = q.Where(a => a.Employee.DepartmentId == departmentId.Value);
 
                     if (statusFilter != null)
                         q = q.Where(a => a.Status.ToLower() == statusFilter);

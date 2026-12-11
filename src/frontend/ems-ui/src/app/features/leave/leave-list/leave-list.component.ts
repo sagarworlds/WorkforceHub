@@ -33,6 +33,7 @@ export class LeaveListComponent implements OnInit {
   private loadSub?: Subscription;
 
   isAdmin = false;
+  canReviewTeam = false;
   adminTab: 'queue' | 'all' | 'mine' = 'queue';
   selectedEmployeeId = '';
   statusFilter = '';
@@ -49,7 +50,10 @@ export class LeaveListComponent implements OnInit {
 
   ngOnInit(): void {
     this.isAdmin = this.authService.isAdmin();
-    if (this.isAdmin) {
+    this.canReviewTeam = typeof this.authService.canReviewTeam === 'function'
+      ? this.authService.canReviewTeam()
+      : this.isAdmin;
+    if (this.canReviewTeam) {
       this.loadAdminData();
     } else {
       this.loadSelfEmployee();
@@ -98,14 +102,14 @@ export class LeaveListComponent implements OnInit {
   }
 
   loadLeavesPage(): void {
-    if (this.isAdmin && this.adminTab === 'mine' && !this.selfEmployee) {
+    if (this.canReviewTeam && this.adminTab === 'mine' && !this.selfEmployee) {
       this.records = [];
       this.totalItems = 0;
       this.isLoading = false;
       return;
     }
 
-    if (!this.isAdmin && !this.selfEmployee) {
+    if (!this.canReviewTeam && !this.selfEmployee) {
       this.records = [];
       this.totalItems = 0;
       this.isLoading = false;
@@ -116,13 +120,13 @@ export class LeaveListComponent implements OnInit {
     this.isLoading = true;
     this.errorMessage = '';
 
-    const targetEmployeeId = this.isAdmin
+    const targetEmployeeId = this.canReviewTeam
       ? (this.adminTab === 'mine'
           ? this.selfEmployee?.id
           : (this.adminTab === 'all' ? this.selectedEmployeeId || undefined : undefined))
       : this.selfEmployee?.id;
 
-    const effectiveStatus = this.isAdmin && this.adminTab === 'queue'
+    const effectiveStatus = this.canReviewTeam && this.adminTab === 'queue'
       ? 'Pending'
       : (this.statusFilter || undefined);
 
@@ -132,7 +136,7 @@ export class LeaveListComponent implements OnInit {
         next: (res) => {
           this.records = res.items;
           this.totalItems = res.totalCount;
-          if (this.isAdmin && this.adminTab === 'queue' && !this.searchTerm.trim()) {
+          if (this.canReviewTeam && this.adminTab === 'queue' && !this.searchTerm.trim()) {
             this.pendingQueueCount = res.totalCount;
           }
           this.isLoading = false;
@@ -146,7 +150,7 @@ export class LeaveListComponent implements OnInit {
   }
 
   private refreshPendingCount(): void {
-    if (!this.isAdmin) return;
+    if (!this.canReviewTeam) return;
     this.leaveService.getPendingCount().pipe(catchError(() => of({ count: this.pendingQueueCount }))).subscribe({
       next: (res) => {
         this.pendingQueueCount = res.count;
@@ -155,15 +159,15 @@ export class LeaveListComponent implements OnInit {
   }
 
   private syncBalancesForCurrentView(): void {
-    if (this.isAdmin && this.adminTab === 'mine') {
+    if (this.canReviewTeam && this.adminTab === 'mine') {
       if (this.selfEmployee) {
         this.loadBalances(this.selfEmployee.id);
       } else {
         this.balances = [];
       }
-    } else if (this.isAdmin && this.adminTab === 'all' && this.selectedEmployeeId) {
+    } else if (this.canReviewTeam && this.adminTab === 'all' && this.selectedEmployeeId) {
       this.loadBalances(this.selectedEmployeeId);
-    } else if (!this.isAdmin && this.selfEmployee) {
+    } else if (!this.canReviewTeam && this.selfEmployee) {
       this.loadBalances(this.selfEmployee.id);
     } else {
       this.balances = [];
@@ -192,7 +196,7 @@ export class LeaveListComponent implements OnInit {
 
   onFilterChange(): void {
     this.currentPage = 1;
-    if (this.isAdmin && this.adminTab === 'all') {
+    if (this.canReviewTeam && this.adminTab === 'all') {
       this.syncBalancesForCurrentView();
     }
     this.loadLeavesPage();
@@ -205,10 +209,10 @@ export class LeaveListComponent implements OnInit {
 
   exportCsv(): void {
     this.isExporting = true;
-    const targetEmpId = this.isAdmin
+    const targetEmpId = this.canReviewTeam
       ? (this.adminTab === 'mine' ? this.selfEmployee?.id : (this.adminTab === 'all' ? this.selectedEmployeeId || undefined : undefined))
       : this.selfEmployee?.id;
-    const status = this.isAdmin && this.adminTab === 'queue'
+    const status = this.canReviewTeam && this.adminTab === 'queue'
       ? 'Pending'
       : (this.statusFilter || undefined);
 
@@ -235,6 +239,11 @@ export class LeaveListComponent implements OnInit {
         this.toastService.showError(err?.error?.detail || 'Failed to download calendar event.');
       }
     });
+  }
+
+  canReviewRow(rec: LeaveRequest): boolean {
+    if (!this.canReviewTeam || this.adminTab === 'mine') return false;
+    return this.isAdmin || rec.employeeId !== this.selfEmployee?.id;
   }
 
   approveLeave(id: string): void {

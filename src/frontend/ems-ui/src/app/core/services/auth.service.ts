@@ -243,6 +243,14 @@ export class AuthService {
     return this.getRole() === 'Admin';
   }
 
+  isManager(): boolean {
+    return this.getRole() === 'Manager';
+  }
+
+  canReviewTeam(): boolean {
+    return this.isAdmin() || this.isManager();
+  }
+
   mustChangePassword(): boolean {
     return !!this.sessionSignal()?.mustChangePassword;
   }

@@ -22,12 +22,16 @@ export class DashboardComponent implements OnInit {
   todayAttendanceStatus: string | null = null;
   userName = '';
   isAdmin = false;
+  canReviewTeam = false;
   isLoading = false;
   errorMessage = '';
 
   ngOnInit(): void {
     this.userName = this.authService.getUserName() || 'User';
     this.isAdmin = this.authService.isAdmin();
+    this.canReviewTeam = typeof this.authService.canReviewTeam === 'function'
+      ? this.authService.canReviewTeam()
+      : this.isAdmin;
     this.loadStats();
   }
 

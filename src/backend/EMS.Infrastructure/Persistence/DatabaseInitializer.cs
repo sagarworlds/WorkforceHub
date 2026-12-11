@@ -15,6 +15,7 @@ namespace EMS.Infrastructure.Persistence
     {
         private static readonly Guid AdminRoleId = Guid.Parse("00000000-0000-0000-0000-000000000001");
         private static readonly Guid EmployeeRoleId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        private static readonly Guid ManagerRoleId = Guid.Parse("00000000-0000-0000-0000-000000000003");
 
         private static readonly HashSet<string> BannedDefaultPasswords = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -52,12 +53,23 @@ namespace EMS.Infrastructure.Persistence
 
             var changed = false;
 
-            if (!await context.Roles.AnyAsync())
+            var systemRoles = new (Guid Id, string Name)[]
             {
-                context.Roles.AddRange(
-                    new ApplicationRole { Id = AdminRoleId, Name = "Admin" },
-                    new ApplicationRole { Id = EmployeeRoleId, Name = "Employee" }
-                );
+                (AdminRoleId, "Admin"),
+                (EmployeeRoleId, "Employee"),
+                (ManagerRoleId, "Manager")
+            };
+
+            var existingRoleNames = (await context.Roles.Select(r => r.Name).ToListAsync())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missingRoles = systemRoles
+                .Where(r => !existingRoleNames.Contains(r.Name))
+                .Select(r => new ApplicationRole { Id = r.Id, Name = r.Name })
+                .ToList();
+
+            if (missingRoles.Count > 0)
+            {
+                context.Roles.AddRange(missingRoles);
                 await context.SaveChangesAsync();
             }
 

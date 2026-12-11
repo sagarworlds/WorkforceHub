@@ -125,6 +125,11 @@ namespace EMS.Application.DTOs
         public bool IsActive { get; set; }
     }
 
+    public class UpdateUserRoleDto
+    {
+        public string RoleName { get; set; } = string.Empty;
+    }
+
     public class ChangePasswordDto
     {
         public string CurrentPassword { get; set; } = string.Empty;

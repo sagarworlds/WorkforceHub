@@ -27,6 +27,8 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
 
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Serilog Configuration
@@ -69,7 +71,6 @@ builder.Services.AddDbContext<ApplicationDbContext>((sp, options) =>
             throw new InvalidOperationException("ConnectionStrings:DefaultConnection must be configured when Database:Provider is PostgreSQL.");
         }
 
-        AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
         options.UseNpgsql(connectionString);
     }
     else
@@ -85,6 +86,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
+builder.Services.AddSingleton<IRealtimeNotificationService, RealtimeNotificationService>();
 
 // Dependency Injection
 builder.Services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));

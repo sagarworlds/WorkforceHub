@@ -94,7 +94,8 @@ namespace EMS.Infrastructure.Persistence
 
             modelBuilder.Entity<ApplicationRole>().HasData(
                 new ApplicationRole { Id = Guid.Parse("00000000-0000-0000-0000-000000000001"), Name = "Admin" },
-                new ApplicationRole { Id = Guid.Parse("00000000-0000-0000-0000-000000000002"), Name = "Employee" }
+                new ApplicationRole { Id = Guid.Parse("00000000-0000-0000-0000-000000000002"), Name = "Employee" },
+                new ApplicationRole { Id = Guid.Parse("00000000-0000-0000-0000-000000000003"), Name = "Manager" }
             );
 
             // ApplicationUser

@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 import { LoginComponent } from './features/auth/login/login.component';
 import { authGuard } from './core/guards/auth.guard';
 import { adminGuard } from './core/guards/admin.guard';
+import { reviewGuard } from './core/guards/review.guard';
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent },
@@ -25,7 +26,7 @@ export const routes: Routes = [
   {
     path: 'employees',
     loadComponent: () => import('./features/employees/employee-list/employee-list.component').then(m => m.EmployeeListComponent),
-    canActivate: [adminGuard]
+    canActivate: [reviewGuard]
   },
   {
     path: 'employees/new',
@@ -90,6 +91,11 @@ export const routes: Routes = [
   {
     path: 'leave/new',
     loadComponent: () => import('./features/leave/leave-form/leave-form.component').then(m => m.LeaveFormComponent),
+    canActivate: [authGuard]
+  },
+  {
+    path: 'leave-calendar',
+    loadComponent: () => import('./features/leave/leave-calendar/leave-calendar.component').then(m => m.LeaveCalendarComponent),
     canActivate: [authGuard]
   },
   {

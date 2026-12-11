@@ -6,6 +6,6 @@ namespace EMS.Application.Interfaces.Services
 {
     public interface IDashboardService
     {
-        Task<DashboardSummaryDto> GetSummaryAsync(Guid userId, bool isAdmin);
+        Task<DashboardSummaryDto> GetSummaryAsync(Guid userId, bool isAdmin, bool isManager = false);
     }
 }

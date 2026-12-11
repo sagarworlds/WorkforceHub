@@ -6,6 +6,8 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
+    "typecheck": "tsc --noEmit",
+    "format:check": "prettier --check \"src/app/features/leave/leave-calendar/*\" \"src/app/core/services/notification.service.ts\" \"src/app/core/guards/review.guard.ts\"",
     "test": "ng test",
     "test:e2e": "playwright test"
   },

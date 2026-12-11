@@ -9,12 +9,12 @@
       <button type="button" class="btn btn-secondary" (click)="exportCsv(false)" [disabled]="isExporting || isLoading || !selectedEmployeeId">
         {{ isExporting ? 'Exporting...' : 'Export CSV' }}
       </button>
-      <button *ngIf="isAdmin" type="button" class="btn btn-secondary" (click)="exportCsv(true)" [disabled]="isExporting || isLoading">
+      <button *ngIf="canReviewTeam" type="button" class="btn btn-secondary" (click)="exportCsv(true)" [disabled]="isExporting || isLoading">
         Export All
       </button>
 
-      <!-- Admin Employee Selector -->
-      <div *ngIf="isAdmin" class="select-employee-container">
+      <!-- Admin / Manager Employee Selector -->
+      <div *ngIf="canReviewTeam" class="select-employee-container">
         <label for="employeeSelect" style="margin-bottom: 0.25rem;">Select Employee:</label>
         <select id="employeeSelect" [(ngModel)]="selectedEmployeeId" (change)="onEmployeeChange()" style="width: auto; min-width: 250px;">
           <option *ngFor="let emp of employees" [value]="emp.id">
@@ -30,7 +30,7 @@
   </div>
 
   <!-- Interactive Action Dashboard (Check-In/Check-Out) -->
-  <div class="card interactive-card" *ngIf="currentEmployee && !isLoading">
+  <div class="card interactive-card" *ngIf="currentEmployee && !isLoading && canClockSelected()">
     <div class="card-left">
       <h2 style="font-size: 1.25rem; margin-bottom: 0.5rem; color: var(--text-main);">
         Hello, {{ currentEmployee.firstName }}!

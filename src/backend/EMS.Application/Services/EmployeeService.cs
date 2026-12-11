@@ -31,32 +31,25 @@ namespace EMS.Application.Services
             _userRepository = userRepository;
         }
 
-        public async Task<IEnumerable<EmployeeDto>> GetAllAsync()
+        public async Task<IEnumerable<EmployeeDto>> GetAllAsync(Guid? departmentId = null)
         {
-            var employees = (await _employeeRepository.GetAllAsync()).ToList();
-            var departments = (await _departmentRepository.GetAllAsync()).ToDictionary(d => d.Id, d => d.Name);
-            var designations = (await _designationRepository.GetAllAsync()).ToDictionary(d => d.Id, d => d.Name);
-            var users = (await _userRepository.GetAllAsync()).ToDictionary(u => u.Id, u => u.UserName);
-
-            return employees.Select(emp =>
+            var employees = (await _employeeRepository.QueryAsync(q =>
             {
-                departments.TryGetValue(emp.DepartmentId, out var deptName);
-                designations.TryGetValue(emp.DesignationId, out var desigName);
-                string? linkedUser = null;
-                if (emp.ApplicationUserId.HasValue)
-                {
-                    users.TryGetValue(emp.ApplicationUserId.Value, out linkedUser);
-                }
+                if (departmentId.HasValue)
+                    q = q.Where(e => e.DepartmentId == departmentId.Value);
 
-                return emp.ToDto(deptName, desigName, linkedUser);
-            }).ToList();
+                return q.OrderBy(e => e.LastName).ThenBy(e => e.FirstName);
+            })).ToList();
+
+            return await MapCollectionAsync(employees);
         }
 
         public async Task<PagedResult<EmployeeDto>> GetPagedAsync(
             int page,
             int pageSize,
             string? search = null,
-            string? linked = null)
+            string? linked = null,
+            Guid? departmentId = null)
         {
             var queryText = string.IsNullOrWhiteSpace(search) ? null : search.Trim().ToLowerInvariant();
             var linkFilter = string.IsNullOrWhiteSpace(linked) ? null : linked.Trim().ToLowerInvariant();
@@ -66,6 +59,9 @@ namespace EMS.Application.Services
                 pageSize,
                 q =>
                 {
+                    if (departmentId.HasValue)
+                        q = q.Where(e => e.DepartmentId == departmentId.Value);
+
                     if (linkFilter == "linked")
                         q = q.Where(e => e.ApplicationUserId != null);
                     else if (linkFilter == "unlinked")
@@ -86,6 +82,17 @@ namespace EMS.Application.Services
                 },
                 q => q.OrderBy(e => e.LastName).ThenBy(e => e.FirstName));
 
+            return new PagedResult<EmployeeDto>
+            {
+                Items = await MapCollectionAsync(items),
+                TotalCount = totalCount,
+                Page = Math.Max(1, page),
+                PageSize = Math.Clamp(pageSize, 1, 100)
+            };
+        }
+
+        private async Task<List<EmployeeDto>> MapCollectionAsync(IReadOnlyList<Employee> items)
+        {
             var deptIds = items.Select(e => e.DepartmentId).Distinct().ToList();
             var desigIds = items.Select(e => e.DesignationId).Distinct().ToList();
             var userIds = items.Where(e => e.ApplicationUserId.HasValue).Select(e => e.ApplicationUserId!.Value).Distinct().ToList();
@@ -100,23 +107,17 @@ namespace EMS.Application.Services
                 ? (await _userRepository.FindAsync(u => userIds.Contains(u.Id))).ToDictionary(u => u.Id, u => u.UserName)
                 : new Dictionary<Guid, string>();
 
-            return new PagedResult<EmployeeDto>
+            return items.Select(emp =>
             {
-                Items = items.Select(emp =>
+                departments.TryGetValue(emp.DepartmentId, out var deptName);
+                designations.TryGetValue(emp.DesignationId, out var desigName);
+                string? linkedUser = null;
+                if (emp.ApplicationUserId.HasValue)
                 {
-                    departments.TryGetValue(emp.DepartmentId, out var deptName);
-                    designations.TryGetValue(emp.DesignationId, out var desigName);
-                    string? linkedUser = null;
-                    if (emp.ApplicationUserId.HasValue)
-                    {
-                        users.TryGetValue(emp.ApplicationUserId.Value, out linkedUser);
-                    }
-                    return emp.ToDto(deptName, desigName, linkedUser);
-                }).ToList(),
-                TotalCount = totalCount,
-                Page = Math.Max(1, page),
-                PageSize = Math.Clamp(pageSize, 1, 100)
-            };
+                    users.TryGetValue(emp.ApplicationUserId.Value, out linkedUser);
+                }
+                return emp.ToDto(deptName, desigName, linkedUser);
+            }).ToList();
         }
 
         public async Task<EmployeeDto?> GetByIdAsync(Guid id)

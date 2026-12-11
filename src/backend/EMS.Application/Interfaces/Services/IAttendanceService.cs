@@ -7,8 +7,8 @@ namespace EMS.Application.Interfaces.Services
 {
     public interface IAttendanceService
     {
-        Task<IEnumerable<AttendanceDto>> GetAllAsync();
-        Task<PagedResult<AttendanceDto>> GetPagedAsync(int page, int pageSize, Guid? employeeId = null, string? status = null);
+        Task<IEnumerable<AttendanceDto>> GetAllAsync(Guid? departmentId = null);
+        Task<PagedResult<AttendanceDto>> GetPagedAsync(int page, int pageSize, Guid? employeeId = null, string? status = null, Guid? departmentId = null);
         Task<AttendanceDto?> GetTodayByEmployeeIdAsync(Guid employeeId);
         Task<AttendanceDto?> GetByIdAsync(Guid id);
         Task<IEnumerable<AttendanceDto>> GetByEmployeeIdAsync(Guid employeeId);

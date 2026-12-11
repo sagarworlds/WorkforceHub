@@ -26,6 +26,8 @@ namespace EMS.Tests.IntegrationTests
                 return;
             }
 
+            AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
             // Ensure a clean schema in an isolated schema/database reset if running repeatedly
             await using (var rawConn = new NpgsqlConnection(connString))
             {

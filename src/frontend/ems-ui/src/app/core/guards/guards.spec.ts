@@ -4,6 +4,7 @@ import { ActivatedRouteSnapshot, RouterStateSnapshot } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { authGuard } from './auth.guard';
 import { adminGuard } from './admin.guard';
+import { reviewGuard } from './review.guard';
 import { AuthService } from '../services/auth.service';
 
 describe('Route Guards', () => {
@@ -79,5 +80,32 @@ describe('Route Guards', () => {
 
     const allowedResult = TestBed.runInInjectionContext(() => authGuard(dummyRoute, changePwState));
     expect(allowedResult).toBe(true);
+  });
+
+  it('reviewGuard allows Admin and Manager while blocking Employee', () => {
+    authService.setSessionForTesting({
+      userId: 'emp-1',
+      userName: 'emp1',
+      role: 'Employee',
+      expiresAtMs: Date.now() + 3600_000
+    });
+    const empResult = TestBed.runInInjectionContext(() => reviewGuard(dummyRoute, dummyState));
+    expect(router.serializeUrl(empResult as UrlTree)).toBe('/dashboard');
+
+    authService.setSessionForTesting({
+      userId: 'mgr-1',
+      userName: 'mgr1',
+      role: 'Manager',
+      expiresAtMs: Date.now() + 3600_000
+    });
+    expect(TestBed.runInInjectionContext(() => reviewGuard(dummyRoute, dummyState))).toBe(true);
+
+    authService.setSessionForTesting({
+      userId: 'adm-1',
+      userName: 'adm1',
+      role: 'Admin',
+      expiresAtMs: Date.now() + 3600_000
+    });
+    expect(TestBed.runInInjectionContext(() => reviewGuard(dummyRoute, dummyState))).toBe(true);
   });
 });

@@ -71,7 +71,7 @@ namespace EMS.Application.Validations
 
     public class AdminCreateUserDtoValidator : AbstractValidator<AdminCreateUserDto>
     {
-        private static readonly string[] AllowedRoles = { "Admin", "Employee" };
+        private static readonly string[] AllowedRoles = { "Admin", "Manager", "Employee" };
 
         public AdminCreateUserDtoValidator()
         {
@@ -97,7 +97,20 @@ namespace EMS.Application.Validations
             RuleFor(x => x.RoleName)
                 .NotEmpty()
                 .Must(role => AllowedRoles.Contains(role))
-                .WithMessage("RoleName must be either 'Admin' or 'Employee'.");
+                .WithMessage("RoleName must be 'Admin', 'Manager', or 'Employee'.");
+        }
+    }
+
+    public class UpdateUserRoleDtoValidator : AbstractValidator<UpdateUserRoleDto>
+    {
+        private static readonly string[] AllowedRoles = { "Admin", "Manager", "Employee" };
+
+        public UpdateUserRoleDtoValidator()
+        {
+            RuleFor(x => x.RoleName)
+                .NotEmpty()
+                .Must(role => AllowedRoles.Contains(role))
+                .WithMessage("RoleName must be 'Admin', 'Manager', or 'Employee'.");
         }
     }
 

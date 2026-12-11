@@ -38,6 +38,7 @@ export class AttendanceListComponent implements OnInit {
   isExporting = false;
   errorMessage = '';
   isAdmin = false;
+  canReviewTeam = false;
   remarksText = '';
 
   todayRecord: Attendance | null = null;
@@ -46,11 +47,18 @@ export class AttendanceListComponent implements OnInit {
 
   ngOnInit(): void {
     this.isAdmin = this.authService.isAdmin();
-    if (this.isAdmin) {
+    this.canReviewTeam = typeof this.authService.canReviewTeam === 'function'
+      ? this.authService.canReviewTeam()
+      : this.isAdmin;
+    if (this.canReviewTeam) {
       this.loadAllEmployees();
     } else {
       this.loadSelfEmployee();
     }
+  }
+
+  canClockSelected(): boolean {
+    return this.isAdmin || (!!this.currentEmployee && this.currentEmployee.id === this.selfEmployeeId);
   }
 
   loadAllEmployees(): void {

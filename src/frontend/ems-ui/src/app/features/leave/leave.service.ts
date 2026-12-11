@@ -41,6 +41,18 @@ export interface LeaveBalance {
   remainingDays: number | null;
 }
 
+export interface TeamLeaveCalendarItem {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  departmentId: string | null;
+  departmentName: string;
+  leaveType: string;
+  startDate: string;
+  endDate: string;
+  totalDays: number;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -104,6 +116,15 @@ export class LeaveService {
     return this.http.get(`${environment.apiUrl}/${this.endpoint}/${id}/ics`, {
       responseType: 'blob'
     });
+  }
+
+  getCalendar(year: number, month: number, departmentId?: string): Observable<TeamLeaveCalendarItem[]> {
+    let params = new HttpParams()
+      .set('year', year.toString())
+      .set('month', month.toString());
+    if (departmentId) params = params.set('departmentId', departmentId);
+
+    return this.http.get<TeamLeaveCalendarItem[]>(`${environment.apiUrl}/${this.endpoint}/calendar`, { params });
   }
 
   applyLeave(leave: CreateLeaveRequest): Observable<LeaveRequest> {

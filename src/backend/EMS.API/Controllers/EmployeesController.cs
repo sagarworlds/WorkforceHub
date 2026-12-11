@@ -35,22 +35,56 @@ namespace EMS.API.Controllers
         }
 
         [HttpGet]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Admin,Manager")]
         public async Task<ActionResult<IEnumerable<EmployeeDto>>> GetAll()
         {
-            var employees = await _employeeService.GetAllAsync();
+            Guid? departmentId = null;
+            if (!CurrentUser.IsAdmin)
+            {
+                if (!CurrentUser.UserId.HasValue)
+                    return Unauthorized();
+
+                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
+                if (self == null)
+                    return Ok(Array.Empty<EmployeeDto>());
+
+                departmentId = self.DepartmentId;
+            }
+
+            var employees = await _employeeService.GetAllAsync(departmentId);
             return Ok(employees);
         }
 
         [HttpGet("paged")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Admin,Manager")]
         public async Task<ActionResult<PagedResult<EmployeeDto>>> GetPaged(
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 10,
             [FromQuery] string? search = null,
             [FromQuery] string? linked = null)
         {
-            var result = await _employeeService.GetPagedAsync(page, pageSize, search, linked);
+            Guid? departmentId = null;
+            if (!CurrentUser.IsAdmin)
+            {
+                if (!CurrentUser.UserId.HasValue)
+                    return Unauthorized();
+
+                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
+                if (self == null)
+                {
+                    return Ok(new PagedResult<EmployeeDto>
+                    {
+                        Items = Array.Empty<EmployeeDto>(),
+                        TotalCount = 0,
+                        Page = Math.Max(1, page),
+                        PageSize = Math.Clamp(pageSize, 1, 100)
+                    });
+                }
+
+                departmentId = self.DepartmentId;
+            }
+
+            var result = await _employeeService.GetPagedAsync(page, pageSize, search, linked, departmentId);
             return Ok(result);
         }
 
@@ -76,7 +110,7 @@ namespace EMS.API.Controllers
         [HttpGet("{id:guid}")]
         public async Task<ActionResult<EmployeeDto>> GetById(Guid id)
         {
-            if (!await CanAccessEmployeeAsync(_employeeService, id))
+            if (!await CanViewOrReviewEmployeeAsync(_employeeService, id))
                 return Forbid();
 
             var employee = await _employeeService.GetByIdAsync(id);

@@ -27,7 +27,7 @@ namespace EMS.Application.Services
             _attendanceRepository = attendanceRepository;
         }
 
-        public async Task<DashboardSummaryDto> GetSummaryAsync(Guid userId, bool isAdmin)
+        public async Task<DashboardSummaryDto> GetSummaryAsync(Guid userId, bool isAdmin, bool isManager = false)
         {
             var departments = await _departmentRepository.GetAllAsync();
             var selfEmployee = (await _employeeRepository.FindAsync(e => e.ApplicationUserId == userId)).FirstOrDefault();
@@ -51,6 +51,23 @@ namespace EMS.Application.Services
                     DepartmentCount = departments.Count(),
                     PendingLeavesCount = pendingLeaves.Count(),
                     HasLinkedProfile = selfEmployee != null,
+                    TodayAttendanceStatus = todayStatus
+                };
+            }
+
+            if (isManager && selfEmployee != null)
+            {
+                var deptEmployees = (await _employeeRepository.FindAsync(e => e.DepartmentId == selfEmployee.DepartmentId)).ToList();
+                var deptEmployeeIds = deptEmployees.Select(e => e.Id).ToHashSet();
+                var deptPendingLeaves = await _leaveRepository.FindAsync(l =>
+                    l.Status == "Pending" && deptEmployeeIds.Contains(l.EmployeeId));
+
+                return new DashboardSummaryDto
+                {
+                    EmployeeCount = deptEmployees.Count,
+                    DepartmentCount = departments.Count(),
+                    PendingLeavesCount = deptPendingLeaves.Count(),
+                    HasLinkedProfile = true,
                     TodayAttendanceStatus = todayStatus
                 };
             }

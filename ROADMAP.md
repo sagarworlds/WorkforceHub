@@ -36,6 +36,7 @@ This document tracks implementation status across WorkforceHub (EMS).
   - [x] Short-lived access JWTs with rotating SHA-256 refresh tokens (reuse detection + silent client refresh), configurable SMTP forgot/reset-password + invite emails, forced password-change guard, Admin lockout/unlock UX, and multi-stage non-root Docker + Nginx deployment.
   - [x] RFC 6238 MFA / TOTP two-factor authentication (AES-256-GCM encrypted secrets, local SVG QR setup, 8 single-use recovery codes + regeneration, Admin `Reset 2FA`) and optional PostgreSQL provider profile (`Database:Provider=PostgreSQL`, Docker `postgres` profile, and CI `postgres:17-alpine` verification).
   - [x] Leave approval/rejection email notifications, RFC 5545 `.ics` calendar export for approved leave, and `/health`, `/health/live`, `/health/ready` readiness probes.
+  - [x] Real-time Server-Sent Events (`NotificationsController` + Angular `NotificationService`), privacy-safe monthly **Team Leave Calendar** (`/leave-calendar`), Department `Manager` role hierarchy (`Admin` / `Manager` / `Employee` with self-approval separation of duties), and CI DevSecOps gates (strict `-p:TreatWarningsAsErrors=true`, .NET analyzers, `tsc --noEmit`, Prettier checks, `postgres:17-alpine`, and containerized `docker-smoke` verification).
 
 ## Future Enhancements
-- [ ] Real-time WebSocket/SSE dashboard alerts and multi-tenant organization support.
+- [ ] Multi-tenant organization (`OrganizationId`) isolation and SAML/OIDC enterprise SSO.

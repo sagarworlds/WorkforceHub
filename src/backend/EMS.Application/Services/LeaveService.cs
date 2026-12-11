@@ -26,20 +26,33 @@ namespace EMS.Application.Services
         private readonly IGenericRepository<LeaveRequest> _repository;
         private readonly IGenericRepository<Employee> _employeeRepository;
         private readonly IEmailSender? _emailSender;
+        private readonly IGenericRepository<Department>? _departmentRepository;
+        private readonly IRealtimeNotificationService? _notificationService;
 
         public LeaveService(
             IGenericRepository<LeaveRequest> repository,
             IGenericRepository<Employee> employeeRepository,
-            IEmailSender? emailSender = null)
+            IEmailSender? emailSender = null,
+            IGenericRepository<Department>? departmentRepository = null,
+            IRealtimeNotificationService? notificationService = null)
         {
             _repository = repository;
             _employeeRepository = employeeRepository;
             _emailSender = emailSender;
+            _departmentRepository = departmentRepository;
+            _notificationService = notificationService;
         }
 
-        public async Task<IEnumerable<LeaveRequestDto>> GetAllAsync()
+        public async Task<IEnumerable<LeaveRequestDto>> GetAllAsync(Guid? departmentId = null)
         {
-            var leaves = (await _repository.GetAllAsync()).OrderByDescending(l => l.StartDate).ToList();
+            var leaves = (await _repository.QueryAsync(q =>
+            {
+                if (departmentId.HasValue)
+                    q = q.Where(l => l.Employee.DepartmentId == departmentId.Value);
+
+                return q.OrderByDescending(l => l.StartDate);
+            })).ToList();
+
             var employees = (await _employeeRepository.GetAllAsync())
                 .ToDictionary(e => e.Id, e => $"{e.FirstName} {e.LastName}".Trim());
 
@@ -55,7 +68,8 @@ namespace EMS.Application.Services
             int pageSize,
             Guid? employeeId = null,
             string? status = null,
-            string? search = null)
+            string? search = null,
+            Guid? departmentId = null)
         {
             var statusFilter = string.IsNullOrWhiteSpace(status) ? null : status.Trim().ToLowerInvariant();
             var searchFilter = string.IsNullOrWhiteSpace(search) ? null : search.Trim().ToLowerInvariant();
@@ -67,6 +81,9 @@ namespace EMS.Application.Services
                 {
                     if (employeeId.HasValue)
                         q = q.Where(l => l.EmployeeId == employeeId.Value);
+
+                    if (departmentId.HasValue)
+                        q = q.Where(l => l.Employee.DepartmentId == departmentId.Value);
 
                     if (statusFilter != null)
                         q = q.Where(l => l.Status.ToLower() == statusFilter);
@@ -163,10 +180,75 @@ namespace EMS.Application.Services
             return balances;
         }
 
-        public async Task<int> GetPendingCountAsync()
+        public async Task<int> GetPendingCountAsync(Guid? departmentId = null)
         {
-            var pending = await _repository.FindAsync(l => l.Status == "Pending");
+            var pending = await _repository.QueryAsync(q =>
+            {
+                q = q.Where(l => l.Status == "Pending");
+                if (departmentId.HasValue)
+                    q = q.Where(l => l.Employee.DepartmentId == departmentId.Value);
+
+                return q;
+            });
+
             return pending.Count();
+        }
+
+        public async Task<IEnumerable<TeamLeaveCalendarItemDto>> GetApprovedCalendarAsync(
+            int year,
+            int month,
+            Guid? departmentId = null)
+        {
+            var safeYear = Math.Clamp(year, 2000, 2100);
+            var safeMonth = Math.Clamp(month, 1, 12);
+            var monthStart = new DateTime(safeYear, safeMonth, 1);
+            var nextMonthStart = monthStart.AddMonths(1);
+
+            var leaves = (await _repository.QueryAsync(q =>
+            {
+                q = q.Where(l =>
+                    l.Status == "Approved" &&
+                    l.StartDate < nextMonthStart &&
+                    l.EndDate >= monthStart);
+
+                if (departmentId.HasValue)
+                    q = q.Where(l => l.Employee.DepartmentId == departmentId.Value);
+
+                return q.OrderBy(l => l.StartDate);
+            })).ToList();
+
+            var empIds = leaves.Select(l => l.EmployeeId).Distinct().ToList();
+            var employees = empIds.Count > 0
+                ? (await _employeeRepository.FindAsync(e => empIds.Contains(e.Id))).ToDictionary(e => e.Id)
+                : new Dictionary<Guid, Employee>();
+
+            var deptIds = employees.Values.Select(e => e.DepartmentId).Distinct().ToList();
+            var departments = deptIds.Count > 0 && _departmentRepository != null
+                ? (await _departmentRepository.FindAsync(d => deptIds.Contains(d.Id))).ToDictionary(d => d.Id, d => d.Name)
+                : new Dictionary<Guid, string>();
+
+            return leaves.Select(l =>
+            {
+                employees.TryGetValue(l.EmployeeId, out var emp);
+                string deptName = string.Empty;
+                if (emp != null)
+                {
+                    departments.TryGetValue(emp.DepartmentId, out deptName!);
+                }
+
+                return new TeamLeaveCalendarItemDto
+                {
+                    Id = l.Id,
+                    EmployeeId = l.EmployeeId,
+                    EmployeeName = emp != null ? $"{emp.FirstName} {emp.LastName}".Trim() : "Employee",
+                    DepartmentId = emp?.DepartmentId,
+                    DepartmentName = deptName ?? string.Empty,
+                    LeaveType = l.LeaveType,
+                    StartDate = l.StartDate,
+                    EndDate = l.EndDate,
+                    TotalDays = l.TotalDays
+                };
+            }).ToList();
         }
 
         public async Task<LeaveRequestDto> ApplyLeaveAsync(CreateLeaveRequestDto dto)
@@ -227,7 +309,30 @@ namespace EMS.Application.Services
 
             await _repository.AddAsync(leave);
             await _repository.SaveChangesAsync();
-            return leave.ToDto($"{employee.FirstName} {employee.LastName}".Trim());
+
+            var fullName = $"{employee.FirstName} {employee.LastName}".Trim();
+            if (_notificationService != null)
+            {
+                try
+                {
+                    await _notificationService.PublishAsync(
+                        new NotificationEventDto
+                        {
+                            Type = "LeaveRequested",
+                            Title = "New Leave Request",
+                            Message = $"{fullName} requested {calculatedDays:0.##} day(s) of {canonicalType} leave ({startDate:yyyy-MM-dd} to {endDate:yyyy-MM-dd}).",
+                            RelatedUrl = "/leave"
+                        },
+                        targetDepartmentId: employee.DepartmentId,
+                        notifyManagersAndAdmins: true);
+                }
+                catch
+                {
+                    // Non-fatal if notification dispatch encounters an issue
+                }
+            }
+
+            return leave.ToDto(fullName);
         }
 
         public async Task<bool> UpdateLeaveStatusAsync(Guid id, string status, Guid approvedByUserId)
@@ -248,10 +353,10 @@ namespace EMS.Application.Services
             _repository.Update(leave);
             await _repository.SaveChangesAsync();
 
-            if (_emailSender != null)
+            var employee = await _employeeRepository.GetByIdAsync(leave.EmployeeId);
+            if (employee != null)
             {
-                var employee = await _employeeRepository.GetByIdAsync(leave.EmployeeId);
-                if (employee != null && !string.IsNullOrWhiteSpace(employee.Email))
+                if (_emailSender != null && !string.IsNullOrWhiteSpace(employee.Email))
                 {
                     try
                     {
@@ -263,6 +368,26 @@ namespace EMS.Application.Services
                     catch
                     {
                         // Do not fail persisted leave decision when outbound SMTP delivery is unavailable.
+                    }
+                }
+
+                if (_notificationService != null && employee.ApplicationUserId.HasValue)
+                {
+                    try
+                    {
+                        await _notificationService.PublishAsync(
+                            new NotificationEventDto
+                            {
+                                Type = "LeaveDecision",
+                                Title = $"Leave Request {status}",
+                                Message = $"Your {leave.LeaveType} leave ({leave.StartDate:yyyy-MM-dd} to {leave.EndDate:yyyy-MM-dd}) was {status.ToLowerInvariant()}.",
+                                RelatedUrl = "/leave"
+                            },
+                            targetUserId: employee.ApplicationUserId.Value);
+                    }
+                    catch
+                    {
+                        // Non-fatal if notification dispatch encounters an issue
                     }
                 }
             }

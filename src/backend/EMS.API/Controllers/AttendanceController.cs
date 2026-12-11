@@ -34,7 +34,7 @@ namespace EMS.API.Controllers
         [HttpGet("employee/{employeeId:guid}")]
         public async Task<ActionResult<IEnumerable<AttendanceDto>>> GetByEmployee(Guid employeeId)
         {
-            if (!await CanAccessEmployeeAsync(_employeeService, employeeId))
+            if (!await CanViewOrReviewEmployeeAsync(_employeeService, employeeId))
                 return Forbid();
 
             var attendance = await _attendanceService.GetByEmployeeIdAsync(employeeId);
@@ -48,30 +48,19 @@ namespace EMS.API.Controllers
             [FromQuery] Guid? employeeId = null,
             [FromQuery] string? status = null)
         {
-            Guid? effectiveEmployeeId = employeeId;
-            if (!CurrentUser.IsAdmin)
-            {
-                if (!CurrentUser.UserId.HasValue)
-                    return Unauthorized();
+            var (allowed, effectiveEmployeeId, departmentId, _) =
+                await ResolveTeamScopeAsync(_employeeService, employeeId);
+            if (!allowed)
+                return Forbid();
 
-                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
-                if (self == null)
-                    return Forbid();
-
-                if (employeeId.HasValue && employeeId.Value != self.Id)
-                    return Forbid();
-
-                effectiveEmployeeId = self.Id;
-            }
-
-            var result = await _attendanceService.GetPagedAsync(page, pageSize, effectiveEmployeeId, status);
+            var result = await _attendanceService.GetPagedAsync(page, pageSize, effectiveEmployeeId, status, departmentId);
             return Ok(result);
         }
 
         [HttpGet("today/{employeeId:guid}")]
         public async Task<ActionResult<AttendanceDto?>> GetToday(Guid employeeId)
         {
-            if (!await CanAccessEmployeeAsync(_employeeService, employeeId))
+            if (!await CanViewOrReviewEmployeeAsync(_employeeService, employeeId))
                 return Forbid();
 
             var today = await _attendanceService.GetTodayByEmployeeIdAsync(employeeId);
@@ -81,28 +70,26 @@ namespace EMS.API.Controllers
         [HttpGet("export")]
         public async Task<IActionResult> ExportCsv([FromQuery] Guid? employeeId = null)
         {
+            var (allowed, effectiveEmployeeId, departmentId, self) =
+                await ResolveTeamScopeAsync(_employeeService, employeeId);
+            if (!allowed)
+                return Forbid();
+
             IEnumerable<AttendanceDto> records;
             Dictionary<Guid, string> employeeNames;
 
-            if (CurrentUser.IsAdmin)
+            if (CurrentUser.IsAdmin || CurrentUser.IsManager)
             {
-                var employees = await _employeeService.GetAllAsync();
+                var employees = await _employeeService.GetAllAsync(departmentId);
                 employeeNames = employees.ToDictionary(e => e.Id, e => $"{e.FirstName} {e.LastName}".Trim());
 
-                records = employeeId.HasValue
-                    ? await _attendanceService.GetByEmployeeIdAsync(employeeId.Value)
-                    : await _attendanceService.GetAllAsync();
+                records = effectiveEmployeeId.HasValue
+                    ? await _attendanceService.GetByEmployeeIdAsync(effectiveEmployeeId.Value)
+                    : await _attendanceService.GetAllAsync(departmentId);
             }
             else
             {
-                if (!CurrentUser.UserId.HasValue)
-                    return Unauthorized();
-
-                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
                 if (self == null)
-                    return Forbid();
-
-                if (employeeId.HasValue && employeeId.Value != self.Id)
                     return Forbid();
 
                 employeeNames = new Dictionary<Guid, string>

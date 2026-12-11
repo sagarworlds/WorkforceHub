@@ -1014,6 +1014,39 @@ namespace EMS.API.Controllers
         }
 
         [Authorize(Roles = "Admin")]
+        [HttpPut("users/{id:guid}/role")]
+        public async Task<IActionResult> UpdateUserRole(Guid id, [FromBody] UpdateUserRoleDto dto)
+        {
+            if (_currentUser.UserId == id)
+                throw new BusinessRuleException("You cannot change your own role.");
+
+            var user = await _userRepository.GetByIdAsync(id);
+            if (user == null)
+                return NotFound();
+
+            var normalizedRole = dto.RoleName.Trim().ToLowerInvariant();
+            var role = (await _roleRepository.FindAsync(r => r.Name.ToLower() == normalizedRole)).FirstOrDefault();
+            if (role == null)
+                throw new BusinessRuleException($"Role '{dto.RoleName}' does not exist.");
+
+            user.RoleId = role.Id;
+            user.TokenVersion++;
+            _userRepository.Update(user);
+            await _userRepository.SaveChangesAsync();
+
+            await RevokeUserRefreshTokensAsync(user.Id);
+
+            await _securityAuditLogger.LogAsync(
+                "Authentication",
+                "UserRoleChanged",
+                _currentUser.UserId,
+                user.Id.ToString(),
+                new { targetUserName = user.UserName, role = role.Name });
+
+            return NoContent();
+        }
+
+        [Authorize(Roles = "Admin")]
         [HttpPost("users/{id:guid}/reset-2fa")]
         public async Task<IActionResult> AdminResetTwoFactor(Guid id)
         {

@@ -26,8 +26,11 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore EMS.slnx
 
-      - name: Build solution
-        run: dotnet build EMS.slnx --no-restore --configuration Release
+      - name: Build solution (strict warnings as errors)
+        run: dotnet build EMS.slnx --no-restore --configuration Release -p:TreatWarningsAsErrors=true
+
+      - name: Run .NET security & code analyzers
+        run: dotnet format analyzers EMS.slnx --no-restore --verify-no-changes --severity error
 
       - name: Run xUnit tests
         run: dotnet test EMS.slnx --no-build --configuration Release --verbosity normal
@@ -102,6 +105,11 @@ jobs:
           tar -xzf "$TARBALL" --strip-components=1 -C node_modules/@rollup/rollup-linux-x64-gnu
           rm -f "$TARBALL"
 
+      - name: TypeScript typecheck & formatting check
+        run: |
+          npm run typecheck
+          npm run format:check
+
       - name: Run Vitest unit tests
         run: npm test -- --watch=false
 
@@ -163,3 +171,58 @@ jobs:
           name: playwright-report
           path: src/frontend/ems-ui/test-results/
           retention-days: 7
+
+  docker-smoke:
+    name: Docker Compose Runtime Verification
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    env:
+      JWT_KEY: CI_Docker_Runtime_Verification_Jwt_Key_32_Plus!
+      BOOTSTRAP_ADMIN_PASSWORD: CI_Docker_Bootstrap_Password#2026
+      HTTPS_REDIRECTION_ENABLED: 'false'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Compose profiles
+        run: |
+          docker compose config -q
+          docker compose --profile postgres config -q
+
+      - name: Build and start containers
+        run: docker compose up -d --build
+
+      - name: Verify non-root runtime, CSP headers, and auth proxy
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/api/Auth/session >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+
+          API_CID=$(docker compose ps -q api)
+          WEB_CID=$(docker compose ps -q web)
+          test "$(docker exec "$API_CID" id -u)" -ne 0
+          test "$(docker exec "$WEB_CID" id -u)" -ne 0
+
+          HEADERS=$(curl -fsS -D - -o /dev/null http://localhost:8080/)
+          echo "$HEADERS" | grep -qi "content-security-policy"
+          echo "$HEADERS" | grep -qi "x-frame-options: DENY"
+          echo "$HEADERS" | grep -qi "x-content-type-options: nosniff"
+
+          curl -fsS http://localhost:8080/api/Auth/session | grep -q '"authenticated":false'
+          LOGIN_JSON=$(curl -fsS -X POST http://localhost:8080/api/Auth/login \
+            -H "Content-Type: application/json" \
+            -d "{\"username\":\"admin\",\"password\":\"${BOOTSTRAP_ADMIN_PASSWORD}\"}")
+          echo "$LOGIN_JSON" | grep -q '"token"'
+          echo "$LOGIN_JSON" | grep -q '"mustChangePassword":true'
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down compose stack
+        if: always()
+        run: docker compose down -v

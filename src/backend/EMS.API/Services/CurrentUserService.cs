@@ -28,5 +28,7 @@ namespace EMS.API.Services
         public string? IpAddress => _httpContextAccessor.HttpContext?.Connection?.RemoteIpAddress?.ToString();
 
         public bool IsAdmin => _httpContextAccessor.HttpContext?.User?.IsInRole("Admin") ?? false;
+
+        public bool IsManager => _httpContextAccessor.HttpContext?.User?.IsInRole("Manager") ?? false;
     }
 }

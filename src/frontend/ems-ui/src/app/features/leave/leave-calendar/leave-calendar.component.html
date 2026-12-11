@@ -1,0 +1,81 @@
+<div class="page-container">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Team Leave Calendar</h1>
+      <p style="color: var(--text-muted); font-size: 0.9rem">
+        Approved team absences across the organization.
+      </p>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap">
+      <select
+        [(ngModel)]="selectedDepartmentId"
+        (ngModelChange)="onDepartmentChange()"
+        aria-label="Filter calendar by department"
+        style="width: auto; min-width: 190px"
+      >
+        <option value="">All Departments</option>
+        <option *ngFor="let dept of departments" [value]="dept.id">{{ dept.name }}</option>
+      </select>
+      <button
+        type="button"
+        class="btn btn-secondary"
+        (click)="previousMonth()"
+        [disabled]="isLoading"
+      >
+        Prev
+      </button>
+      <button type="button" class="btn btn-secondary" (click)="goToToday()" [disabled]="isLoading">
+        Today
+      </button>
+      <button type="button" class="btn btn-secondary" (click)="nextMonth()" [disabled]="isLoading">
+        Next
+      </button>
+    </div>
+  </div>
+
+  <div *ngIf="errorMessage" class="alert-error">{{ errorMessage }}</div>
+
+  <div class="card" style="padding: 1rem">
+    <div
+      style="
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 1rem;
+      "
+    >
+      <h2 data-testid="calendar-month-label" style="font-size: 1.15rem; margin: 0">
+        {{ monthLabel }}
+      </h2>
+      <span class="badge badge-info">{{ items.length }} Approved Leave Entry(s)</span>
+    </div>
+
+    <div *ngIf="isLoading" class="state-container">
+      <div class="spinner"></div>
+      <p>Loading team calendar...</p>
+    </div>
+
+    <div *ngIf="!isLoading" class="calendar-grid">
+      <div class="calendar-weekday" *ngFor="let day of weekdayHeaders">{{ day }}</div>
+
+      <div
+        class="calendar-cell"
+        *ngFor="let cell of cells"
+        [class.other-month]="!cell.inCurrentMonth"
+        [class.today-cell]="cell.isToday"
+      >
+        <div class="cell-day">{{ cell.dayNumber }}</div>
+        <div class="cell-events">
+          <div
+            class="leave-pill"
+            *ngFor="let ev of cell.items"
+            [title]="ev.employeeName + ' (' + (ev.departmentName || 'Team') + ') - ' + ev.leaveType"
+          >
+            {{ ev.employeeName }} &middot; {{ ev.leaveType }}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

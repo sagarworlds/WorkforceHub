@@ -25,7 +25,7 @@ export interface AdminCreateUserRequest {
   email: string;
   password: string;
   fullName: string;
-  roleName: 'Admin' | 'Employee';
+  roleName: 'Admin' | 'Manager' | 'Employee';
 }
 
 export interface ChangePasswordRequest {
@@ -64,6 +64,10 @@ export class UserService {
 
   updateUserStatus(id: string, isActive: boolean): Observable<void> {
     return this.api.put(`api/Auth/users/${id}/status`, { isActive });
+  }
+
+  updateUserRole(id: string, roleName: 'Admin' | 'Manager' | 'Employee'): Observable<void> {
+    return this.api.put(`api/Auth/users/${id}/role`, { roleName });
   }
 
   resetUserTwoFactor(id: string): Observable<void> {

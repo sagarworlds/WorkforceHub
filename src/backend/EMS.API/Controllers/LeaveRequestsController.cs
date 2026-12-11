@@ -33,10 +33,11 @@ namespace EMS.API.Controllers
         }
 
         [HttpGet]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Admin,Manager")]
         public async Task<ActionResult<IEnumerable<LeaveRequestDto>>> GetAll()
         {
-            var leaves = await _leaveService.GetAllAsync();
+            var (_, _, departmentId, _) = await ResolveTeamScopeAsync(_employeeService, null);
+            var leaves = await _leaveService.GetAllAsync(departmentId);
             return Ok(leaves);
         }
 
@@ -48,38 +49,46 @@ namespace EMS.API.Controllers
             [FromQuery] string? status = null,
             [FromQuery] string? search = null)
         {
-            Guid? effectiveEmployeeId = employeeId;
-            if (!CurrentUser.IsAdmin)
-            {
-                if (!CurrentUser.UserId.HasValue)
-                    return Unauthorized();
+            var (allowed, effectiveEmployeeId, departmentId, _) =
+                await ResolveTeamScopeAsync(_employeeService, employeeId);
+            if (!allowed)
+                return Forbid();
 
-                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
-                if (self == null)
-                    return Forbid();
-
-                if (employeeId.HasValue && employeeId.Value != self.Id)
-                    return Forbid();
-
-                effectiveEmployeeId = self.Id;
-            }
-
-            var result = await _leaveService.GetPagedAsync(page, pageSize, effectiveEmployeeId, status, search);
+            var result = await _leaveService.GetPagedAsync(page, pageSize, effectiveEmployeeId, status, search, departmentId);
             return Ok(result);
         }
 
+        [HttpGet("calendar")]
+        public async Task<ActionResult<IEnumerable<TeamLeaveCalendarItemDto>>> GetCalendar(
+            [FromQuery] int? year = null,
+            [FromQuery] int? month = null,
+            [FromQuery] Guid? departmentId = null)
+        {
+            var now = DateTime.UtcNow;
+            var items = await _leaveService.GetApprovedCalendarAsync(year ?? now.Year, month ?? now.Month, departmentId);
+            return Ok(items);
+        }
+
         [HttpGet("pending-count")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Admin,Manager")]
         public async Task<ActionResult<object>> GetPendingCount()
         {
-            var count = await _leaveService.GetPendingCountAsync();
+            Guid? departmentId = null;
+            if (!CurrentUser.IsAdmin && CurrentUser.UserId.HasValue)
+            {
+                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
+                if (self == null) return Ok(new { count = 0 });
+                departmentId = self.DepartmentId;
+            }
+
+            var count = await _leaveService.GetPendingCountAsync(departmentId);
             return Ok(new { count });
         }
 
         [HttpGet("employee/{employeeId:guid}")]
         public async Task<ActionResult<IEnumerable<LeaveRequestDto>>> GetByEmployee(Guid employeeId)
         {
-            if (!await CanAccessEmployeeAsync(_employeeService, employeeId))
+            if (!await CanViewOrReviewEmployeeAsync(_employeeService, employeeId))
                 return Forbid();
 
             var leaves = await _leaveService.GetByEmployeeIdAsync(employeeId);
@@ -108,7 +117,7 @@ namespace EMS.API.Controllers
         [HttpGet("balances/{employeeId:guid}")]
         public async Task<ActionResult<IEnumerable<LeaveBalanceDto>>> GetBalances(Guid employeeId, [FromQuery] int? year = null)
         {
-            if (!await CanAccessEmployeeAsync(_employeeService, employeeId))
+            if (!await CanViewOrReviewEmployeeAsync(_employeeService, employeeId))
                 return Forbid();
 
             var balances = await _leaveService.GetBalancesAsync(employeeId, year);
@@ -118,27 +127,14 @@ namespace EMS.API.Controllers
         [HttpGet("export")]
         public async Task<IActionResult> ExportCsv([FromQuery] Guid? employeeId = null, [FromQuery] string? status = null)
         {
-            IEnumerable<LeaveRequestDto> leaves;
-            if (CurrentUser.IsAdmin)
-            {
-                leaves = employeeId.HasValue
-                    ? await _leaveService.GetByEmployeeIdAsync(employeeId.Value)
-                    : await _leaveService.GetAllAsync();
-            }
-            else
-            {
-                if (!CurrentUser.UserId.HasValue)
-                    return Unauthorized();
+            var (allowed, effectiveEmployeeId, departmentId, _) =
+                await ResolveTeamScopeAsync(_employeeService, employeeId);
+            if (!allowed)
+                return Forbid();
 
-                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
-                if (self == null)
-                    return Forbid();
-
-                if (employeeId.HasValue && employeeId.Value != self.Id)
-                    return Forbid();
-
-                leaves = await _leaveService.GetByEmployeeIdAsync(self.Id);
-            }
+            var leaves = effectiveEmployeeId.HasValue
+                ? await _leaveService.GetByEmployeeIdAsync(effectiveEmployeeId.Value)
+                : await _leaveService.GetAllAsync(departmentId);
 
             if (!string.IsNullOrWhiteSpace(status))
             {
@@ -174,7 +170,7 @@ namespace EMS.API.Controllers
             var leave = await _leaveService.GetByIdAsync(id);
             if (leave == null) return NotFound();
 
-            if (!await CanAccessEmployeeAsync(_employeeService, leave.EmployeeId))
+            if (!await CanViewOrReviewEmployeeAsync(_employeeService, leave.EmployeeId))
                 return Forbid();
 
             if (!string.Equals(leave.Status, "Approved", StringComparison.OrdinalIgnoreCase))
@@ -195,11 +191,25 @@ namespace EMS.API.Controllers
         }
 
         [HttpPut("{id:guid}/status")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Admin,Manager")]
         public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] UpdateLeaveStatusDto dto)
         {
             if (!CurrentUser.UserId.HasValue)
                 return Unauthorized();
+
+            if (!CurrentUser.IsAdmin)
+            {
+                var existing = await _leaveService.GetByIdAsync(id);
+                if (existing == null) return NotFound();
+
+                var self = await _employeeService.GetByUserIdAsync(CurrentUser.UserId.Value);
+                var target = await _employeeService.GetByIdAsync(existing.EmployeeId);
+                if (self == null || target == null || target.DepartmentId != self.DepartmentId)
+                    return Forbid();
+
+                if (existing.EmployeeId == self.Id)
+                    throw new ForbiddenAccessException("Managers cannot approve or reject their own leave requests.");
+            }
 
             var result = await _leaveService.UpdateLeaveStatusAsync(id, dto.Status, CurrentUser.UserId.Value);
             if (!result) return NotFound();

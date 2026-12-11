@@ -7,6 +7,7 @@
     <div class="nav-group">
       <span class="nav-label">Main</span>
       <a routerLink="/dashboard" routerLinkActive="active">Dashboard</a>
+      <a routerLink="/leave-calendar" routerLinkActive="active">Team Calendar</a>
     </div>
 
     <div class="nav-group" *ngIf="isAdmin()">
@@ -20,14 +21,21 @@
       <a routerLink="/audit-logs" routerLinkActive="active">Audit Logs</a>
     </div>
 
+    <div class="nav-group" *ngIf="isManager()">
+      <span class="nav-label">Department Management</span>
+      <a routerLink="/employees" routerLinkActive="active">Team Directory</a>
+      <a routerLink="/attendance" routerLinkActive="active">Team Attendance</a>
+      <a routerLink="/leave" routerLinkActive="active">Leave Approvals</a>
+    </div>
+
     <div class="nav-group">
       <span class="nav-label">Self Service</span>
       <a routerLink="/my-profile" routerLinkActive="active">My Profile</a>
       <a *ngIf="!isAdmin()" routerLink="/departments" routerLinkActive="active">Departments</a>
       <a *ngIf="!isAdmin()" routerLink="/designations" routerLinkActive="active">Designations</a>
-      <a *ngIf="!isAdmin()" routerLink="/attendance" routerLinkActive="active">Attendance</a>
-      <a *ngIf="!isAdmin()" routerLink="/leave-requests" routerLinkActive="active">Leave Requests</a>
-      <a routerLink="/change-password" routerLinkActive="active">Change Password</a>
+      <a *ngIf="!canReviewTeam()" routerLink="/attendance" routerLinkActive="active">Attendance</a>
+      <a *ngIf="!canReviewTeam()" routerLink="/leave-requests" routerLinkActive="active">Leave Requests</a>
+      <a routerLink="/change-password" routerLinkActive="active">Account Security</a>
     </div>
 
     <div class="nav-group">

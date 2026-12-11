@@ -150,6 +150,21 @@ export class UserManagementComponent implements OnInit {
     });
   }
 
+  changeRole(user: UserSummary, roleName: 'Admin' | 'Manager' | 'Employee'): void {
+    if (roleName === user.role) return;
+    const prev = user.role;
+    this.userService.updateUserRole(user.id, roleName).subscribe({
+      next: () => {
+        user.role = roleName;
+        this.toastService.showSuccess(`Role for '${user.userName}' updated to ${roleName}.`);
+      },
+      error: (err) => {
+        user.role = prev;
+        this.toastService.showError(err?.error?.detail || 'Failed to update user role.');
+      }
+    });
+  }
+
   isFieldInvalid(fieldName: string): boolean {
     const field = this.createUserForm.get(fieldName);
     return !!(field && field.invalid && (field.dirty || field.touched));

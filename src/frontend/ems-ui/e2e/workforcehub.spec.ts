@@ -163,6 +163,20 @@ test.describe('WorkforceHub E2E', () => {
     ]);
     expect(icsDownload.suggestedFilename()).toMatch(/\.ics$/);
 
+    await page.click('a[routerLink="/leave-calendar"]');
+    const monthLabel = page.locator('[data-testid="calendar-month-label"]');
+    await expect(monthLabel).toBeVisible();
+    for (let step = 0; step < 12; step++) {
+      const heading = await monthLabel.innerText();
+      if (/May 2027/i.test(heading)) break;
+      await Promise.all([
+        page.waitForResponse(r => r.url().includes('/api/LeaveRequests/calendar')),
+        page.click('button:has-text("Next")')
+      ]);
+    }
+    await expect(monthLabel).toContainText(/May 2027/i);
+    await expect(page.locator('.calendar-grid')).toContainText('E2E Worker');
+
     await page.click('a[routerLink="/audit-logs"]');
     await page.selectOption('select[aria-label="Filter by entity table"]', 'LeaveRequest');
     await page.selectOption('select[aria-label="Filter by action"]', 'Modified');
@@ -280,6 +294,9 @@ test.describe('WorkforceHub E2E', () => {
     await expect(secRowAsAdmin).toContainText('2FA');
     await secRowAsAdmin.locator('button:has-text("Reset 2FA")').click();
     await expect(secRowAsAdmin).not.toContainText('2FA');
+
+    await page.selectOption('select[aria-label="Role for sece2e"]', 'Manager');
+    await expect(page.locator('select[aria-label="Role for sece2e"]')).toHaveValue('Manager');
 
     await page.click('a[routerLink="/audit-logs"]');
     await page.fill('input[aria-label="Search audit logs"]', 'sece2e');

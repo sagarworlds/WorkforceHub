@@ -471,6 +471,114 @@ namespace EMS.Tests.UnitTests
             Assert.Contains("END:VCALENDAR\r\n", ics);
         }
 
+        [Fact]
+        public async Task RealtimeNotificationService_EnforcesUserAndDepartmentVisibilityIsolation()
+        {
+            var deptA = Guid.NewGuid();
+            var deptB = Guid.NewGuid();
+            var adminId = Guid.NewGuid();
+            var mgrAId = Guid.NewGuid();
+            var empAId = Guid.NewGuid();
+
+            var hub = new EMS.Infrastructure.Services.RealtimeNotificationService();
+            using var adminSub = hub.Subscribe(adminId, "Admin", null);
+            using var mgrASub = hub.Subscribe(mgrAId, "Manager", deptA);
+            using var empASub = hub.Subscribe(empAId, "Employee", deptA);
+
+            var deptBRequest = new NotificationEventDto
+            {
+                Type = "LeaveRequested",
+                Title = "Leave Requested",
+                Message = "Dept B worker requested leave"
+            };
+            await hub.PublishAsync(deptBRequest, targetDepartmentId: deptB, notifyManagersAndAdmins: true);
+
+            Assert.True(adminSub.Reader.TryRead(out var adminSaw));
+            Assert.Equal(deptBRequest.Id, adminSaw!.Id);
+            Assert.False(mgrASub.Reader.TryRead(out _));
+            Assert.False(empASub.Reader.TryRead(out _));
+
+            var deptARequest = new NotificationEventDto
+            {
+                Type = "LeaveRequested",
+                Title = "Leave Requested",
+                Message = "Dept A worker requested leave"
+            };
+            await hub.PublishAsync(deptARequest, targetDepartmentId: deptA, notifyManagersAndAdmins: true);
+
+            Assert.True(mgrASub.Reader.TryRead(out var mgrSaw));
+            Assert.Equal(deptARequest.Id, mgrSaw!.Id);
+            Assert.False(empASub.Reader.TryRead(out _));
+
+            var personalDecision = new NotificationEventDto
+            {
+                Type = "LeaveDecision",
+                Title = "Approved",
+                Message = "Your leave was approved"
+            };
+            await hub.PublishAsync(personalDecision, targetUserId: empAId);
+
+            Assert.True(empASub.Reader.TryRead(out var empSaw));
+            Assert.Equal(personalDecision.Id, empSaw!.Id);
+            Assert.Single(hub.GetRecent(empAId, "Employee", deptA));
+        }
+
+        [Fact]
+        public async Task LeaveService_GetApprovedCalendarAsync_ExcludesPendingAndFiltersDepartment()
+        {
+            var (emp1, dept1) = await SeedEmployeeAsync("cal1@ems.com");
+            var (emp2, _) = await SeedEmployeeAsync("cal2@ems.com");
+
+            _context.LeaveRequests.AddRange(
+                new LeaveRequest
+                {
+                    Id = Guid.NewGuid(),
+                    EmployeeId = emp1.Id,
+                    LeaveType = "Casual",
+                    StartDate = new DateTime(2027, 6, 10),
+                    EndDate = new DateTime(2027, 6, 12),
+                    TotalDays = 3m,
+                    Reason = "Approved trip",
+                    Status = "Approved"
+                },
+                new LeaveRequest
+                {
+                    Id = Guid.NewGuid(),
+                    EmployeeId = emp1.Id,
+                    LeaveType = "Sick",
+                    StartDate = new DateTime(2027, 6, 15),
+                    EndDate = new DateTime(2027, 6, 15),
+                    TotalDays = 1m,
+                    Reason = "Pending medical",
+                    Status = "Pending"
+                },
+                new LeaveRequest
+                {
+                    Id = Guid.NewGuid(),
+                    EmployeeId = emp2.Id,
+                    LeaveType = "Earned",
+                    StartDate = new DateTime(2027, 6, 20),
+                    EndDate = new DateTime(2027, 6, 21),
+                    TotalDays = 2m,
+                    Reason = "Other dept",
+                    Status = "Approved"
+                });
+            await _context.SaveChangesAsync();
+
+            var leaveService = new LeaveService(
+                new GenericRepository<LeaveRequest>(_context),
+                new GenericRepository<Employee>(_context),
+                departmentRepository: new GenericRepository<Department>(_context));
+
+            var allJune = (await leaveService.GetApprovedCalendarAsync(2027, 6)).ToList();
+            Assert.Equal(2, allJune.Count);
+            Assert.All(allJune, item => Assert.NotEqual("Sick", item.LeaveType));
+
+            var dept1June = (await leaveService.GetApprovedCalendarAsync(2027, 6, dept1.Id)).ToList();
+            Assert.Single(dept1June);
+            Assert.Equal(emp1.Id, dept1June[0].EmployeeId);
+        }
+
         private async Task<(Employee emp, Department dept)> SeedEmployeeAsync(string email)
         {
             var dept = new Department { Id = Guid.NewGuid(), Name = $"Dept-{Guid.NewGuid():N}", IsActive = true };

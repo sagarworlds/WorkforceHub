@@ -18,6 +18,14 @@ export class SidebarComponent {
     return this.authService.isAdmin();
   }
 
+  isManager(): boolean {
+    return this.authService.isManager();
+  }
+
+  canReviewTeam(): boolean {
+    return this.authService.canReviewTeam();
+  }
+
   logout(): void {
     this.authService.logout();
     this.router.navigate(['/login']);

@@ -8,5 +8,6 @@ namespace EMS.Application.Interfaces
         string? Role { get; }
         string? IpAddress { get; }
         bool IsAdmin { get; }
+        bool IsManager { get; }
     }
 }

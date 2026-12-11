@@ -41,6 +41,7 @@
         <label for="roleName">Role *</label>
         <select id="roleName" formControlName="roleName">
           <option value="Employee">Employee</option>
+          <option value="Manager">Manager</option>
           <option value="Admin">Admin</option>
         </select>
       </div>
@@ -66,6 +67,7 @@
       <select [(ngModel)]="roleFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by role">
         <option value="">All Roles</option>
         <option value="Admin">Admin</option>
+        <option value="Manager">Manager</option>
         <option value="Employee">Employee</option>
       </select>
     </div>
@@ -103,9 +105,17 @@
             <td>{{ user.fullName }}</td>
             <td>{{ user.email }}</td>
             <td>
-              <span class="badge" [class]="user.role === 'Admin' ? 'badge-warning' : 'badge-info'">
-                {{ user.role }}
-              </span>
+              <select
+                [ngModel]="user.role"
+                (ngModelChange)="changeRole(user, $event)"
+                [disabled]="user.id === currentUserId"
+                [attr.aria-label]="'Role for ' + user.userName"
+                style="width: auto; padding: 0.25rem 0.5rem; font-size: 0.82rem;"
+              >
+                <option value="Employee">Employee</option>
+                <option value="Manager">Manager</option>
+                <option value="Admin">Admin</option>
+              </select>
             </td>
             <td>
               <span *ngIf="user.linkedEmployeeName" class="badge badge-success">{{ user.linkedEmployeeName }}</span>
